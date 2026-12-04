@@ -467,7 +467,7 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
       <button data-f="plant" type="button" aria-pressed="false">Plants</button>
       <button data-f="sign" type="button" aria-pressed="false">Signs</button>
     </div>
-    <div class="row"><button id="csvBtn" class="btn ghost small" type="button">Export CSV</button><button id="bkBtn" class="btn ghost small" type="button">Back up all data</button></div>
+    <div class="row"><button id="csvBtn" class="btn ghost small" type="button">Export CSV</button><button id="kmlBtn" class="btn ghost small" type="button">Export for Google Earth</button><button id="bkBtn" class="btn ghost small" type="button">Back up all data</button></div>
   </div>
   <p id="bkInfo" class="hint" style="margin:8px 0 0"></p>
   <details class="morph" id="wxExp" style="margin-top:12px"><summary>Weather export for a site and period</summary><div style="display:grid;gap:10px;padding:12px">
@@ -524,7 +524,12 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
       <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><button id="mapMe" class="btn ghost small" type="button">Show my location</button><span id="mapInfo" class="hint" style="margin:0"></span></div></div>
     <div id="fieldMap" style="height:60vh;min-height:320px;border-radius:12px;border:1px solid var(--line);background:var(--bg)"></div>
     <p class="hint" id="mapStatus" style="margin:0">Map tiles need internet. Plots still save offline.</p>
-    <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400"><input id="shareLoc" type="checkbox" style="width:20px;height:20px;margin-top:2px;flex:none"><span><b>Share my location with the team</b><br><span class="hint" style="margin:0">Only while this app is open, for safety in the field. Team members appear as purple dots for 3 hours after their last update. Turning this off removes your location.</span></span></label>
+    <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400"><input id="shareLoc" type="checkbox" style="width:20px;height:20px;margin-top:2px;flex:none"><span><b>Share my location and record my route</b><br><span class="hint" style="margin:0">Only while this app is open, for safety in the field. Team members appear as purple dots for 3 hours after their last update. Turning this off removes your location.</span></span></label>
+    <div id="rtBox" style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px">
+      <b>Routes walked</b>
+      <div class="grid2"><label for="rtDay">Day<input id="rtDay" type="date"></label><label for="rtWho">Person<select id="rtWho"><option value="">Everyone</option></select></label></div>
+      <p id="rtInfo" class="hint" style="margin:0">Routes are recorded while “Share my location and record my route” is on and the app is open. They are kept for 7 days.</p>
+    </div>
   </div>
 </section>
 
@@ -731,9 +736,20 @@ function buildRecord(){const plot=Object.fromEntries(PLOT.map(k=>[k,$(k).value.t
 async function pushOne(r,photoBlob){if(photoBlob){if(!S.assets)throw new Error("no assets");const up=await S.assets.upload(photoBlob);r.photoId=up.id}
   if(S.myId)r.observerId=S.myId;await S.db.collection("obs").doc(r.id).set(r)}
 
+/* automatic GPS: every record gets the phone's position when it is saved */
+const GPSFIX={last:null,err:null};
+function quickFix(ms){return new Promise(ok=>{if(!navigator.geolocation)return ok(null);let done=false;const fin=v=>{if(done)return;done=true;clearTimeout(t);ok(v)};const t=setTimeout(()=>fin(null),ms);
+  navigator.geolocation.getCurrentPosition(p=>{GPSFIX.err=null;GPSFIX.last={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,t:Date.now()};fin(GPSFIX.last)},e=>{GPSFIX.err=e.code;fin(null)},{enableHighAccuracy:true,timeout:ms,maximumAge:120000})})}
+async function addRecGPS(r){let f=GPSFIX.last&&Date.now()-GPSFIX.last.t<120000?GPSFIX.last:null;if(!f)f=await quickFix(10000);
+  if(!f){r.gpsStatus=GPSFIX.err===1?"blocked":"none";return false}
+  Object.assign(r,{recLat:+f.lat.toFixed(7),recLon:+f.lon.toFixed(7),recAcc:Math.round(f.acc),gpsStatus:"auto"});
+  if(r.lat==null||r.lon==null){r.lat=r.recLat;r.lon=r.recLon;r.latFrom="auto";if(r.weatherStatus==="none")r.weatherStatus="pending"}return true}
+const gpsNote=r=>r.gpsStatus==="auto"?` · GPS ±${r.recAcc} m`:r.gpsStatus==="blocked"?". No GPS: location is blocked for this app in Chrome's settings":". No GPS fix yet (try in the open)";
+
 $("saveBtn").onclick=async()=>{let r;try{r=buildRecord()}catch(e){toast(e.message);return}
-  const photo=S.recPhoto;$("saveBtn").disabled=true;
-  try{if(!S.db)throw new Error("offline");await pushOne(r,photo);toast(navigator.onLine?"Saved":"Saved on this phone. It will sync when you have signal")}
+  const photo=S.recPhoto;$("saveBtn").disabled=true;const sLbl=$("saveBtn").textContent;$("saveBtn").textContent="Getting GPS…";
+  try{await addRecGPS(r)}catch(e){}$("saveBtn").textContent=sLbl;
+  try{if(!S.db)throw new Error("offline");await pushOne(r,photo);toast((navigator.onLine?"Saved":"Saved on this phone. It will sync when you have signal")+gpsNote(r))}
   catch(e){const entry={r};if(photo)entry.photo=await blobToDataURL(photo);S.outbox.push(entry);
     if(!LS.set("dg_outbox",S.outbox)){delete entry.photo;LS.set("dg_outbox",S.outbox);toast("Saved on this phone without the photo (storage full)")}else toast("No connection: saved on this phone, will upload later");updatePill()}
   finally{$("saveBtn").disabled=false}
@@ -867,8 +883,32 @@ async function renderMap(){
   const done=pts.filter(p=>p.today).length;$("mapInfo").textContent=`${pts.length} plot${pts.length===1?"":"s"} · ${done} today`;
   $("mapStatus").textContent=pts.length?"Green: recorded today. Brown: recorded earlier. Tap a dot for details.":"No plots with GPS for this site yet. Use “Use my location” on the Record tab when you save a record.";
   if(bounds.length)FM.map.fitBounds(bounds,{padding:[30,30],maxZoom:17});else{const st=siteOf(site);FM.map.setView([st&&st.lat||0,st&&st.lon||20],st&&st.lat?12:2)}
+  drawTeam();drawRoutes(false);
 }
 $("mapSite").onchange=renderMap;
+
+/* ---------- routes walked (from the 7-day route kept in "locations") ---------- */
+const RT_COL=["#2563eb","#d9480f","#7c3aed","#0f766e","#be185d","#a16207","#4338ca","#15803d"];
+const rtName=id=>id===S.myId?"You":(S.names&&S.names[id])||(S.people&&S.people[id]&&S.people[id].name)||"Team member";
+const rtKm=pts=>{let d=0;for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],R=6371,dl=(b.la-a.la)*Math.PI/180,dn=(b.lo-a.lo)*Math.PI/180,x=Math.sin(dl/2)**2+Math.cos(a.la*Math.PI/180)*Math.cos(b.la*Math.PI/180)*Math.sin(dn/2)**2;d+=2*R*Math.asin(Math.sqrt(x))}return d};
+const rtTime=t=>new Date(t).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+function rtPeople(){return LOC.team.filter(p=>p.days&&(S.canEdit||p.id===S.myId))}
+function drawRoutes(fit){const day=$("rtDay").value||localDay();if(!$("rtDay").value)$("rtDay").value=day;
+  const sel=$("rtWho"),cur=sel.value,ppl=rtPeople();
+  sel.innerHTML=(S.canEdit?`<option value="">Everyone</option>`:"")+ppl.map(p=>`<option value="${esc(p.id)}">${esc(rtName(p.id))}</option>`).join("");
+  if([...sel.options].some(o=>o.value===cur))sel.value=cur;
+  if(!FM.map||!window.L)return;if(!FM.rt)FM.rt=L.layerGroup().addTo(FM.map);FM.rt.clearLayers();
+  const who=sel.value,lines=[],b=[];
+  ppl.filter(p=>!who||p.id===who).forEach((p,i)=>{const pts=((p.days||{})[day]||[]).slice().sort((a,c)=>String(a.t).localeCompare(String(c.t)));if(!pts.length)return;
+    const col=RT_COL[i%RT_COL.length],ll=pts.map(q=>[q.la,q.lo]),km=rtKm(pts),nm=rtName(p.id);
+    const pop=`<b>${esc(nm)}</b><br>${rtTime(pts[0].t)} to ${rtTime(pts[pts.length-1].t)} · ${km.toFixed(2)} km · ${pts.length} points`;
+    L.polyline(ll,{color:col,weight:4,opacity:.85}).addTo(FM.rt).bindPopup(pop);
+    L.circleMarker(ll[0],{radius:6,color:col,weight:3,fillColor:"#fff",fillOpacity:1}).addTo(FM.rt).bindPopup(`${pop}<br>Start`);
+    L.circleMarker(ll[ll.length-1],{radius:6,color:"#fff",weight:2,fillColor:col,fillOpacity:1}).addTo(FM.rt).bindPopup(`${pop}<br>End`);
+    lines.push(`<span style="color:${col};font-weight:700">■</span> ${esc(nm)}: ${km.toFixed(2)} km, ${rtTime(pts[0].t)}–${rtTime(pts[pts.length-1].t)}`);b.push(...ll)});
+  $("rtInfo").innerHTML=lines.length?lines.join("<br>"):"No route recorded for this day. Routes are recorded while “Share my location and record my route” is on and the app is open, and kept for 7 days.";
+  if(fit&&b.length)FM.map.fitBounds(b,{padding:[30,30],maxZoom:17})}
+$("rtDay").onchange=()=>drawRoutes(true);$("rtWho").onchange=()=>drawRoutes(true);
 $("mapMe").onclick=()=>{if(!navigator.geolocation){toast("This phone can't share its location");return}
   $("mapMe").disabled=true;navigator.geolocation.getCurrentPosition(async pos=>{$("mapMe").disabled=false;try{await loadLeaflet()}catch(e){return}if(!FM.map)await renderMap();
     const ll=[pos.coords.latitude,pos.coords.longitude];if(FM.me)FM.me.remove();FM.me=L.circleMarker(ll,{radius:9,color:"#fff",weight:3,fillColor:"#2563eb",fillOpacity:1}).addTo(FM.map).bindPopup(`You are here (±${Math.round(pos.coords.accuracy)} m)`);FM.map.setView(ll,Math.max(FM.map.getZoom(),16))},
@@ -970,17 +1010,21 @@ $("ntList").addEventListener("click",async e=>{const id=e.target.dataset.ntdel;i
 
 /* ---------- share location with the team (collection "locations", one doc per person) ---------- */
 const LOC={watch:null,last:null,team:[],layer:null};
-async function locSend(pos){const c=pos.coords,now=Date.now();
+const localDay=(d=new Date())=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+async function locSend(pos){const c=pos.coords,now=Date.now();GPSFIX.last={lat:c.latitude,lon:c.longitude,acc:c.accuracy,t:now};
   if(LOC.last&&now-LOC.last.t<60000&&Math.hypot(c.latitude-LOC.last.lat,c.longitude-LOC.last.lon)<0.0002)return;
   LOC.last={t:now,lat:c.latitude,lon:c.longitude};
-  try{await S.db.collection("locations").doc(S.myId).set({lat:c.latitude,lon:c.longitude,acc:Math.round(c.accuracy),at:new Date().toISOString()})}catch(e){}}
+  const FV=firebase.firestore.FieldValue,day=localDay(),at=new Date().toISOString();
+  const data={lat:c.latitude,lon:c.longitude,acc:Math.round(c.accuracy),at,sharing:true,days:{[day]:FV.arrayUnion({la:+c.latitude.toFixed(6),lo:+c.longitude.toFixed(6),a:Math.round(c.accuracy),t:at})}};
+  if(LOC.pruned!==day){LOC.pruned=day;const keep=localDay(new Date(now-6*864e5)),mine=(LOC.team.find(x=>x.id===S.myId)||{}).days||{};Object.keys(mine).filter(d=>d<keep).forEach(d=>data.days[d]=FV.delete())}
+  try{await FB.fs.collection("locations").doc(S.myId).set(data,{merge:true})}catch(e){if(!LOC.warned){LOC.warned=true;toast("Your route couldn't be saved: "+(e.code||e.message||e))}}}
 function locOn(){if(!navigator.geolocation){toast("This phone can't share its location");$("shareLoc").checked=false;return}
   LOC.watch=navigator.geolocation.watchPosition(locSend,()=>{toast("Location not available. Allow location for this app");$("shareLoc").checked=false;locOff()},{enableHighAccuracy:true,maximumAge:30000,timeout:30000})}
-async function locOff(){if(LOC.watch!=null)navigator.geolocation.clearWatch(LOC.watch);LOC.watch=null;LOC.last=null;try{await S.db.collection("locations").doc(S.myId).delete()}catch(e){}}
+async function locOff(){if(LOC.watch!=null)navigator.geolocation.clearWatch(LOC.watch);LOC.watch=null;LOC.last=null;try{await FB.fs.collection("locations").doc(S.myId).set({sharing:false},{merge:true})}catch(e){}}
 $("shareLoc").checked=LS.get("dg_shareLoc",false)===true;
 $("shareLoc").onchange=()=>{LS.set("dg_shareLoc",$("shareLoc").checked);$("shareLoc").checked?locOn():locOff()};
 function drawTeam(){if(!FM.map||!window.L)return;if(!LOC.layer)LOC.layer=L.layerGroup().addTo(FM.map);LOC.layer.clearLayers();
-  const cut=Date.now()-3*3600e3;LOC.team.filter(p=>p.id!==S.myId&&Date.parse(p.at)>cut).forEach(p=>{
+  const cut=Date.now()-3*3600e3;LOC.team.filter(p=>p.id!==S.myId&&p.sharing!==false&&Date.parse(p.at)>cut).forEach(p=>{
     L.circleMarker([p.lat,p.lon],{radius:8,color:"#fff",weight:2,fillColor:"#7c3aed",fillOpacity:1}).addTo(LOC.layer)
      .bindPopup(`<b>${esc(S.names[p.id]||"Team member")}</b><br>${esc(new Date(p.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}))} · ±${p.acc||"?"} m`)})}
 
@@ -1037,9 +1081,30 @@ $("weGo").onclick=async()=>{const id=$("weSite").value,xy=siteXY(id),step=$("weS
     $("weMsg").textContent=`${rows.length} rows downloaded.`}
   catch(e){$("weMsg").textContent="";toast("Weather export failed: "+(e.message||e))}finally{$("weGo").disabled=false}};
 
+/* ---------- Google Earth / My Maps export (KML) ---------- */
+$("kmlBtn").onclick=async()=>{const pts=S.obs.filter(r=>r.lat!=null&&r.lon!=null);if(!pts.length){toast("No records with GPS to export yet");return}
+  if(!S.dl){toast("Export isn't available in this view");return}
+  const x=v=>String(v??"").replace(/[<>&'"]/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;","'":"&apos;",'"':"&quot;"}[c]));
+  const st=r=>r.kind==="sign"?"sign":r.used?"browsed":"unused";
+  const row=(k,v)=>v==null||v===""||(Array.isArray(v)&&!v.length)?"":`<tr><td><b>${x(k)}</b></td><td>${x(Array.isArray(v)?v.join(", "):v)}</td></tr>`;
+  const pm=r=>{const nm=r.kind==="plant"?r.species:`${r.animal||"Unknown"} (${r.signType||"sign"})`;
+    const d=`<table>${row("Date",new Date(r.createdAt).toLocaleString())}${row("Site",siteName(r))}${row("Plot",r.plot)}${row("Habitat",r.habitat)}${row("Season",r.season)}`+
+      (r.kind==="plant"?`${row("Browsed",r.used?"yes":"no")}${row("Parts eaten",r.parts)}${row("Intensity",r.used?r.intensity:null)}${row("Height (cm)",r.height)}${row("Phenology",r.phenology)}`:`${row("Count",r.count)}${row("Freshness",r.freshness)}`)+
+      `${row("Certainty",r.certainty)}${row("Recorded by",r.observerId?rtName(r.observerId):null)}${row("GPS accuracy (m)",r.recAcc)}${row("Notes",r.notes)}</table>`;
+    return `<Placemark><name>${x(nm)}</name><styleUrl>#${st(r)}</styleUrl><description><![CDATA[${d}]]></description><TimeStamp><when>${x(r.createdAt)}</when></TimeStamp><Point><coordinates>${r.lon},${r.lat},0</coordinates></Point></Placemark>`};
+  const sty=(id,c)=>`<Style id="${id}"><IconStyle><color>${c}</color><scale>0.9</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon></IconStyle></Style>`;
+  const bySite={};pts.forEach(r=>(bySite[siteName(r)||"Other"]||(bySite[siteName(r)||"Other"]=[])).push(r));
+  let routes="";if(S.canEdit){const ls=[];LOC.team.forEach(p=>Object.entries(p.days||{}).forEach(([day,arr])=>{const a=arr.slice().sort((m,n)=>String(m.t).localeCompare(String(n.t)));if(a.length>1)ls.push(`<Placemark><name>${x(rtName(p.id))} · ${x(day)}</name><styleUrl>#route</styleUrl><LineString><tessellate>1</tessellate><coordinates>${a.map(q=>q.lo+","+q.la+",0").join(" ")}</coordinates></LineString></Placemark>`)}));
+    if(ls.length)routes=`<Folder><name>Routes walked (last 7 days)</name>${ls.join("")}</Folder>`}
+  const kml=`<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>DaviGherbivores ${localDay()}</name>`+
+    sty("browsed","ff1a78d9")+sty("unused","ff46a02e")+sty("sign","ffd63a7c")+`<Style id="route"><LineStyle><color>ffeb6325</color><width>3</width></LineStyle></Style>`+
+    Object.entries(bySite).map(([n,rs])=>`<Folder><name>${x(n)}</name>${rs.map(pm).join("")}</Folder>`).join("")+routes+`</Document></kml>`;
+  try{await S.dl.save({filename:`davigherbivores_map_${localDay()}.kml`,data:new Blob([kml],{type:"application/vnd.google-earth.kml+xml"})});
+    const miss=S.obs.length-pts.length;if(miss)toast(`${pts.length} records exported. ${miss} without GPS were left out`)}catch(e){if(e&&e.code!=="declined")toast("Export failed: "+(e.message||e.code))}};
+
 /* ---------- CSV ---------- */
 $("csvBtn").onclick=async()=>{if(!S.obs.length){toast("No records to export yet");return}
-  const cols=["createdAt","kind","site","siteName","country","season","habitat","plot","lat","lon","species","certainty","aiSuggestion","aiConfidence","aiAgreed","labId","growth","height","phenology","shootsTotal","used","parts","shootsBrowsed","intensity","canopy","stemDiam","stems","branching","spines","spineLength","leafType","leafLength","leafWidth","leafArea","leafAreaMethod","leafTraits","browseMin","browseMax","biteDiam","signType","animal","count","freshness","notes","photoId",...WX_COLS];
+  const cols=["createdAt","kind","site","siteName","country","season","habitat","plot","lat","lon","recLat","recLon","recAcc","gpsStatus","species","certainty","aiSuggestion","aiConfidence","aiAgreed","labId","growth","height","phenology","shootsTotal","used","parts","shootsBrowsed","intensity","canopy","stemDiam","stems","branching","spines","spineLength","leafType","leafLength","leafWidth","leafArea","leafAreaMethod","leafTraits","browseMin","browseMax","biteDiam","signType","animal","count","freshness","notes","photoId",...WX_COLS];
   const cell=v=>{if(Array.isArray(v))v=v.join("; ");if(v==null)return"";const s=String(v);return/[",\n;]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
   const csv=[cols.join(","),...S.obs.map(r=>cols.map(c=>cell(wxCell(r,c))).join(","))].join("\n");
   if(!S.dl){toast("Export isn't available in this view");return}
@@ -1610,7 +1675,7 @@ $("syncPill").onclick=()=>{updatePill();toast(navigator.onLine?"Changes sync aut
 /* GPS */
 function useGPS(latId,lonId,btn){if(!navigator.geolocation){toast("This phone can't share its location here");return}
   const lbl=btn.textContent;btn.disabled=true;btn.textContent="Finding location…";
-  navigator.geolocation.getCurrentPosition(pos=>{const{latitude,longitude,accuracy}=pos.coords;$(latId).value=latitude.toFixed(7);$(lonId).value=longitude.toFixed(7);
+  navigator.geolocation.getCurrentPosition(pos=>{const{latitude,longitude,accuracy}=pos.coords;GPSFIX.last={lat:latitude,lon:longitude,acc:accuracy,t:Date.now()};$(latId).value=latitude.toFixed(7);$(lonId).value=longitude.toFixed(7);
       $(latId).dispatchEvent(new Event("change"));btn.disabled=false;btn.textContent=lbl;toast(`Location set (accurate to about ${Math.round(accuracy)} m)`)},
     err=>{btn.disabled=false;btn.textContent=lbl;toast(err.code===1?"Location permission was refused. Allow it in the phone's settings":"Couldn't get a GPS fix. Try again in the open")},
     {enableHighAccuracy:true,timeout:30000,maximumAge:0})}
@@ -1656,7 +1721,8 @@ function startData(){const db=S.db,tab=()=>LS.get("dg_tab","record"),pend=(k,sna
   db.collection("camobs").onSnapshot(snap=>{pend("camobs",snap);wxSoon();S.camobs=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.takenAt).localeCompare(String(a.takenAt)));if(tab()==="cams")renderCams()});
   db.collection("photos").limit(1).onSnapshot(()=>{});
   db.collection("notices").onSnapshot(snap=>{S.notices=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.at).localeCompare(String(a.at)));renderNotices()},()=>{});
-  db.collection("locations").onSnapshot(snap=>{LOC.team=snap.docs.map(d=>({id:d.id,...d.data()}));drawTeam()},()=>{});
+  db.collection("locations").onSnapshot(snap=>{LOC.team=snap.docs.map(d=>({id:d.id,...d.data()}));drawTeam();drawRoutes(false)},()=>{});
+  if(navigator.geolocation)setTimeout(()=>quickFix(30000),1500);
   if($("shareLoc").checked)locOn();
   db.collection("checklists").onSnapshot(snap=>{S.checks=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));if(tab()==="check")renderCheck()},()=>{});
   db.collection("nutrition").onSnapshot(snap=>{S.nutr=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()]));if(tab()==="analysis")renderAnalysis()});
