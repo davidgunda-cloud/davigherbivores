@@ -61,6 +61,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .chip[aria-pressed="true"]{background:var(--acacia);color:var(--acacia-ink);border-color:var(--acacia)}
 .seg{display:flex;background:var(--chip);border-radius:10px;padding:4px;gap:4px}
 .seg button{flex:1;border:0;background:transparent;padding:9px;border-radius:7px;font:inherit;font-weight:700;color:var(--muted);cursor:pointer}
+.hc{display:grid;gap:8px}
+.hcrow{display:grid;grid-template-columns:76px 1fr 1fr 56px;gap:8px;align-items:end}
+.hcrow b{font-size:.9rem;padding-bottom:10px}.hcrow .pc{font-family:var(--mono,monospace);text-align:right;padding-bottom:10px;font-variant-numeric:tabular-nums}
+.hcparts{grid-column:1/-1;margin:-2px 0 6px}
+.fq{display:grid;gap:6px;padding:8px 0;border-bottom:1px solid var(--line)}.fq:last-of-type{border-bottom:0}
+.fq .seg button{padding:7px 4px;font-size:.88rem}
 .seg button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
 .btn{border:0;border-radius:10px;padding:13px 16px;font:inherit;font-weight:700;cursor:pointer;background:var(--acacia);color:var(--acacia-ink)}
 .btn.ghost{background:transparent;color:var(--acacia);border:1px solid var(--line)}
@@ -298,6 +304,8 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
   <h3>Observation</h3>
   <div class="seg" role="group" aria-label="Observation type">
     <button id="kindPlant" type="button" aria-pressed="true">Plant</button>
+    <button id="kindAvail" type="button" aria-pressed="false">Availability</button>
+    <button id="kindPhen" type="button" aria-pressed="false">Phenology</button>
     <button id="kindSign" type="button" aria-pressed="false">Animal sign</button>
   </div>
 
@@ -400,6 +408,22 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
     </div>
   </div>
 
+  <div id="availForm" class="card" style="margin-top:10px" hidden>
+    <label for="avSpecies">Plant species
+      <input id="avSpecies" list="speciesList" placeholder="Start typing: e.g. Acer spp" autocomplete="off"></label>
+    <p class="hint" style="margin:0">Count the shoots of this species in the plot for each height class. Leave a row empty if there are no shoots at that height. % browsed is calculated for you.</p>
+    <div class="hc" id="avRows"></div>
+  </div>
+
+  <div id="phenForm" class="card" style="margin-top:10px" hidden>
+    <label for="fpSpecies">Plant species
+      <input id="fpSpecies" list="speciesList" placeholder="Start typing: e.g. Acer spp" autocomplete="off"></label>
+    <p class="hint" style="margin:0">Do you see… Answer every question for this plant.</p>
+    <div id="fpQs"></div>
+    <label for="fpCover">Share of leaves on the whole crown that are green
+      <select id="fpCover"><option value="">Choose a cover class</option><option value="<5%">Less than 5%</option><option value="5-24%">5–24%</option><option value="25-49%">25–49%</option><option value="50-74%">50–74%</option><option value="75-94%">75–94%</option><option value="95-100%">95% or more</option></select></label>
+  </div>
+
   <div id="signForm" class="card" style="margin-top:10px" hidden>
     <div class="grid2">
       <label for="signType">Type of sign
@@ -465,9 +489,9 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
     <div class="seg" role="group" aria-label="Filter" style="flex:1;min-width:220px">
       <button data-f="all" type="button" aria-pressed="true">All</button>
       <button data-f="plant" type="button" aria-pressed="false">Plants</button>
-      <button data-f="sign" type="button" aria-pressed="false">Signs</button>
+      <button data-f="avail" type="button" aria-pressed="false">Availability</button><button data-f="phen" type="button" aria-pressed="false">Phenology</button><button data-f="sign" type="button" aria-pressed="false">Signs</button>
     </div>
-    <div class="row"><button id="csvBtn" class="btn ghost small" type="button">Export CSV</button><button id="kmlBtn" class="btn ghost small" type="button">Export for Google Earth</button><button id="bkBtn" class="btn ghost small" type="button">Back up all data</button></div>
+    <div class="row"><button id="csvBtn" class="btn ghost small" type="button">Export CSV</button><button id="kmlBtn" class="btn ghost small" type="button">Export for Google Earth</button><button id="avXls" class="btn ghost small" type="button">Availability sheet (Excel)</button><button id="phXls" class="btn ghost small" type="button">Phenology sheet (Excel)</button><button id="bkBtn" class="btn ghost small" type="button">Back up all data</button></div>
   </div>
   <p id="bkInfo" class="hint" style="margin:8px 0 0"></p>
   <details class="morph" id="wxExp" style="margin-top:12px"><summary>Weather export for a site and period</summary><div style="display:grid;gap:10px;padding:12px">
@@ -644,8 +668,26 @@ function setTab(t){document.querySelectorAll("nav.tabs button").forEach(b=>b.set
   if(t==="analysis")renderAnalysis();if(t==="data")renderList();if(t==="pheno")renderPheno();if(t==="cams")renderCams();if(t==="map")renderMap().then(drawTeam);if(t==="check"){renderCheck();renderNotices()}if(t==="record")wxWarn()}
 document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 
-function setKind(k){S.kind=k;$("kindPlant").setAttribute("aria-pressed",k==="plant");$("kindSign").setAttribute("aria-pressed",k==="sign");$("plantForm").hidden=k!=="plant";$("signForm").hidden=k!=="sign"}
-$("kindPlant").onclick=()=>setKind("plant");$("kindSign").onclick=()=>setKind("sign");
+const KINDS={plant:["kindPlant","plantForm"],avail:["kindAvail","availForm"],phen:["kindPhen","phenForm"],sign:["kindSign","signForm"]};
+function setKind(k){S.kind=k;Object.entries(KINDS).forEach(([kk,[b,f]])=>{$(b).setAttribute("aria-pressed",kk===k);$(f).hidden=kk!==k});
+  const ph=$("recPhoto").closest(".photo-prev");if(ph)ph.querySelector(".hint").textContent=k==="avail"||k==="phen"?"(optional)":"(needed when not sure)"}
+Object.entries(KINDS).forEach(([k,[b]])=>$(b).onclick=()=>setKind(k));
+
+/* availability by height class (matches the Plants_Availability sheet) */
+const HCLS=["0-50","50-100","100-150","150-200"];
+$("avRows").innerHTML=HCLS.map((c,i)=>`<div class="hcrow"><b>${c.replace("-","–")} cm</b>
+  <label for="avA${i}">Shoots available<input id="avA${i}" type="number" inputmode="numeric" min="0"></label>
+  <label for="avB${i}">Shoots browsed<input id="avB${i}" type="number" inputmode="numeric" min="0"></label>
+  <span class="pc" id="avPc${i}">–</span><div class="chips hcparts" hidden id="avP${i}" aria-label="Part browsed, ${c} cm"></div></div>`).join("");
+HCLS.forEach((c,i)=>{chips($("avP"+i),PARTS);const up=()=>{const a=num($("avA"+i).value),b=num($("avB"+i).value);$("avPc"+i).textContent=a?Math.round((b||0)/a*100)+"%":"–";$("avP"+i).hidden=!(b>0)};$("avA"+i).oninput=up;$("avB"+i).oninput=up});
+
+/* field phenology (matches the Phenology sheet; USA-NPN style questions) */
+const FPQ=[["buds","Breaking leaf buds"],["leaves","Leaves"],["leafsize","Increasing leaf size"],["colored","Colored leaves"],["falling","Falling leaves"],
+  ["flowerbuds","Flowers or flower buds"],["openflowers","Open flowers"],["pollen","Pollen release"],["fruits","Fruits"],["ripefruits","Ripe fruits"],["fruitdrop","Recent fruit or seed drop"]];
+$("fpQs").innerHTML=FPQ.map(([k,l])=>`<div class="fq"><span style="font-weight:600;font-size:.9rem">${l}</span><div class="seg" role="group" aria-label="${l}" data-fq="${k}">
+  <button type="button" data-v="yes" aria-pressed="false">Yes</button><button type="button" data-v="no" aria-pressed="false">No</button><button type="button" data-v="unsure" aria-pressed="false">Not sure</button></div></div>`).join("");
+$("fpQs").addEventListener("click",e=>{const b=e.target.closest("[data-v]");if(!b)return;b.parentElement.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))});
+const fpVal=k=>{const b=$("fpQs").querySelector(`[data-fq="${k}"] [aria-pressed="true"]`);return b?b.dataset.v:null};
 function setUsed(u){S.used=u;$("usedYes").setAttribute("aria-pressed",u);$("usedNo").setAttribute("aria-pressed",!u);$("usedBox").hidden=!u}
 $("usedYes").onclick=()=>setUsed(true);$("usedNo").onclick=()=>setUsed(false);
 
@@ -712,6 +754,17 @@ function buildRecord(){const plot=Object.fromEntries(PLOT.map(k=>[k,$(k).value.t
   const st=siteOf(plot.site)||{};
   const r={id:uid(),kind:S.kind,...plot,siteName:st.name||"",country:st.country||"",lat:num(plot.lat),lon:num(plot.lon),notes:$("notes").value.trim(),skyObs:$("skyObs").value||null,windObs:$("windObs").value||null,createdAt:new Date().toISOString()};
   r.weatherStatus=r.lat!=null&&r.lon!=null?"pending":"none";
+  if(S.kind==="avail"){let sp=normSp($("avSpecies").value);if(!sp)throw new Error("Enter the plant species");const chk=spCheck(sp);if(chk.exact)sp=chk.exact;
+    const cl=[];HCLS.forEach((c,i)=>{const a=num($("avA"+i).value),b=num($("avB"+i).value),parts=chipVals($("avP"+i));if(a==null&&b==null)return;
+      if(a==null)throw new Error(`Enter shoots available for ${c} cm`);if((b||0)>a)throw new Error(`Browsed shoots can't exceed available shoots (${c} cm)`);
+      cl.push({cls:c,avail:a,browsed:b||0,parts:(b||0)>0?parts:[],pct:a?+((b||0)/a).toFixed(4):0})});
+    if(!cl.length)throw new Error("Fill in at least one height class");
+    const ta=cl.reduce((x,y)=>x+y.avail,0),tb=cl.reduce((x,y)=>x+y.browsed,0);
+    return Object.assign(r,{species:sp,classes:cl,shootsTotal:ta,shootsBrowsed:tb,pctBrowsed:ta?+(tb/ta).toFixed(4):0,used:tb>0})}
+  if(S.kind==="phen"){let sp=normSp($("fpSpecies").value);if(!sp)throw new Error("Enter the plant species");const chk=spCheck(sp);if(chk.exact)sp=chk.exact;
+    const ph={};for(const[k,l] of FPQ){const v=fpVal(k);if(!v)throw new Error(`Answer “${l}” (Yes, No or Not sure)`);ph[k]=v}
+    if(!$("fpCover").value)throw new Error("Choose the green leaf cover class");
+    return Object.assign(r,{species:sp,phases:ph,greenCover:$("fpCover").value})}
   if(S.kind==="plant"){let sp=normSp($("species").value);if(!sp)throw new Error("Enter the plant species, or 'unknown'");
     const chk=spCheck(sp);if(chk.exact)sp=chk.exact;
     else if(chk.similar&&S.spOk!==sp){S.spOk=sp;showSpHint();throw new Error(`“${sp}” looks like “${chk.similar}”, already recorded. Tap the suggestion, or tap Save again to keep your spelling`)}
@@ -755,7 +808,7 @@ $("saveBtn").onclick=async()=>{let r;try{r=buildRecord()}catch(e){toast(e.messag
   finally{$("saveBtn").disabled=false}
   resetObs()};
 
-function resetObs(){S.aiSug=null;S.spOk=null;$("spHint").hidden=true;["species","height","shootsTot","shootsBr","notes","brMin","brMax","biteD","labId"].forEach(k=>$(k).value="");
+function resetObs(){$("avSpecies").value="";$("fpSpecies").value="";$("fpCover").value="";HCLS.forEach((c,i)=>{$("avA"+i).value="";$("avB"+i).value="";$("avPc"+i).textContent="–";clearChips($("avP"+i));$("avP"+i).hidden=true});$("fpQs").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed","false"));S.aiSug=null;S.spOk=null;$("spHint").hidden=true;["species","height","shootsTot","shootsBr","notes","brMin","brMax","biteD","labId"].forEach(k=>$(k).value="");
   if(!$("morphKeep").checked){[...MORPH_NUM,...MORPH_SEL].forEach(k=>$(k).value="");clearChips($("lTraits"))}$("sCount").value="1";clearChips($("pheno"));clearChips($("parts"));setUsed(false);
   $("pCert").value="sure";$("sCert").value="sure";S.recPhoto=null;$("recPhoto").value="";$("recGallery").value="";$("recPhotoPrev").hidden=true}
 
@@ -808,7 +861,7 @@ window.addEventListener("online",()=>wxSoon(3000));setInterval(()=>wxSoon(1000),
 
 /* ---------- records list ---------- */
 document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;document.querySelectorAll("[data-f]").forEach(x=>x.setAttribute("aria-pressed",x===b));renderList()});
-function recTitle(r){return r.kind==="plant"?esc(r.species):esc(ANIMAL_NAME[r.animal]||r.animal)+" · "+esc(({dung:"dung",tracks:"tracks",browse_marks:"browsing marks",hair:"hair",resting:"resting site"})[r.signType]||r.signType)}
+function recTitle(r){if(r.kind==="avail")return `<i>${esc(r.species)}</i> · availability`;if(r.kind==="phen")return `<i>${esc(r.species)}</i> · phenology`;return r.kind==="plant"?esc(r.species):esc(ANIMAL_NAME[r.animal]||r.animal)+" · "+esc(({dung:"dung",tracks:"tracks",browse_marks:"browsing marks",hair:"hair",resting:"resting site"})[r.signType]||r.signType)}
 async function renderList(){const el=$("recList");bkInfo();renderDash();
   const pending=S.outbox.map(e=>({...e.r,_pending:true}));
   const rows=[...pending,...S.obs].filter(r=>S.filter==="all"||r.kind===S.filter);
@@ -816,7 +869,7 @@ async function renderList(){const el=$("recList");bkInfo();renderDash();
   const ids=[...new Set(rows.map(r=>r.observerId).filter(Boolean))];
   if(S.user&&ids.length){try{const ps=await S.user.profiles(ids);ids.forEach(i=>S.names[i]=(ps[i]&&ps[i].name)||"Someone")}catch(e){}}
   el.innerHTML=rows.slice(0,400).map(r=>{const d=new Date(r.createdAt);
-    const tag=r._pending?'<span class="tag n">waiting</span>':r.kind==="plant"?(r.used?'<span class="tag b">browsed</span>':'<span class="tag n">not used</span>'):'<span class="tag s">sign</span>';
+    const tag=r._pending?'<span class="tag n">waiting</span>':r.kind==="avail"?`<span class="tag ${r.shootsBrowsed?"b":"n"}">${Math.round((r.pctBrowsed||0)*100)}% browsed</span>`:r.kind==="phen"?`<span class="tag n">${esc(r.greenCover||"")} green</span>`:r.kind==="plant"?(r.used?'<span class="tag b">browsed</span>':'<span class="tag n">not used</span>'):'<span class="tag s">sign</span>';
     const who=r.observerId?esc(S.names[r.observerId]||""):"";
     const del=!r._pending&&(r.observerId===S.myId||S.canEdit)?`<button class="btn ghost small" type="button" data-del="${esc(r.id)}" style="grid-column:2;justify-self:end">${S.confirmDel===r.id?"Confirm delete":"Delete"}</button>`:"";
     return `<div class="rec"><div class="t">${recTitle(r)}${tag}</div>
@@ -840,7 +893,7 @@ async function renderDash(){const el=$("dashBody");if(!el)return;
   const tile=(v,l)=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`;
   // per site
   const bySite={};const S0=id=>bySite[id]||(bySite[id]={plants:0,signs:0,cams:0,last:0});
-  obs.forEach(r=>{const s=S0(r.site||"?");r.kind==="plant"?s.plants++:s.signs++;s.last=Math.max(s.last,ts(r))});
+  obs.forEach(r=>{const s=S0(r.site||"?");r.kind==="sign"?s.signs++:s.plants++;s.last=Math.max(s.last,ts(r))});
   cams.forEach(r=>{const s=S0(r.site||"?");s.cams++;s.last=Math.max(s.last,ts(r))});
   // per person
   const byWho={};all.forEach(r=>{const k=r.observerId||"?";const w=byWho[k]||(byWho[k]={n:0,last:0,wk:0});w.n++;w.wk+=now-ts(r)<7*D?1:0;w.last=Math.max(w.last,ts(r))});
@@ -1085,12 +1138,12 @@ $("weGo").onclick=async()=>{const id=$("weSite").value,xy=siteXY(id),step=$("weS
 $("kmlBtn").onclick=async()=>{const pts=S.obs.filter(r=>r.lat!=null&&r.lon!=null);if(!pts.length){toast("No records with GPS to export yet");return}
   if(!S.dl){toast("Export isn't available in this view");return}
   const x=v=>String(v??"").replace(/[<>&'"]/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;","'":"&apos;",'"':"&quot;"}[c]));
-  const st=r=>r.kind==="sign"?"sign":r.used?"browsed":"unused";
+  const st=r=>r.kind==="sign"?"sign":r.used?"browsed":"unused";const kindLbl={avail:" (availability)",phen:" (phenology)"};
   const row=(k,v)=>v==null||v===""||(Array.isArray(v)&&!v.length)?"":`<tr><td><b>${x(k)}</b></td><td>${x(Array.isArray(v)?v.join(", "):v)}</td></tr>`;
-  const pm=r=>{const nm=r.kind==="plant"?r.species:`${r.animal||"Unknown"} (${r.signType||"sign"})`;
+  const pm=r=>{const nm=r.kind==="plant"?r.species:r.kind in kindLbl?r.species+kindLbl[r.kind]:`${r.animal||"Unknown"} (${r.signType||"sign"})`;
     const d=`<table>${row("Date",new Date(r.createdAt).toLocaleString())}${row("Site",siteName(r))}${row("Plot",r.plot)}${row("Habitat",r.habitat)}${row("Season",r.season)}`+
       (r.kind==="plant"?`${row("Browsed",r.used?"yes":"no")}${row("Parts eaten",r.parts)}${row("Intensity",r.used?r.intensity:null)}${row("Height (cm)",r.height)}${row("Phenology",r.phenology)}`:`${row("Count",r.count)}${row("Freshness",r.freshness)}`)+
-      `${row("Certainty",r.certainty)}${row("Recorded by",r.observerId?rtName(r.observerId):null)}${row("GPS accuracy (m)",r.recAcc)}${row("Notes",r.notes)}</table>`;
+      `${row("Certainty",r.certainty)}${row("Recorded by",r.observerId?whoNm(r.observerId):null)}${row("GPS accuracy (m)",r.recAcc)}${row("Notes",r.notes)}</table>`;
     return `<Placemark><name>${x(nm)}</name><styleUrl>#${st(r)}</styleUrl><description><![CDATA[${d}]]></description><TimeStamp><when>${x(r.createdAt)}</when></TimeStamp><Point><coordinates>${r.lon},${r.lat},0</coordinates></Point></Placemark>`};
   const sty=(id,c)=>`<Style id="${id}"><IconStyle><color>${c}</color><scale>0.9</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon></IconStyle></Style>`;
   const bySite={};pts.forEach(r=>(bySite[siteName(r)||"Other"]||(bySite[siteName(r)||"Other"]=[])).push(r));
@@ -1101,6 +1154,22 @@ $("kmlBtn").onclick=async()=>{const pts=S.obs.filter(r=>r.lat!=null&&r.lon!=null
     Object.entries(bySite).map(([n,rs])=>`<Folder><name>${x(n)}</name>${rs.map(pm).join("")}</Folder>`).join("")+routes+`</Document></kml>`;
   try{await S.dl.save({filename:`davigherbivores_map_${localDay()}.kml`,data:new Blob([kml],{type:"application/vnd.google-earth.kml+xml"})});
     const miss=S.obs.length-pts.length;if(miss)toast(`${pts.length} records exported. ${miss} without GPS were left out`)}catch(e){if(e&&e.code!=="declined")toast("Export failed: "+(e.message||e.code))}};
+
+/* ---------- exports in the layout of the Excel field sheets ---------- */
+const xlDate=iso=>{const d=new Date(iso);return isNaN(d)?"":`${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}/${d.getFullYear()}`};
+const xlCell=v=>{if(Array.isArray(v))v=v.join("; ");if(v==null)return"";const t=String(v);return/[",\n;]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t};
+const xlSite=r=>{const st=siteOf(r.site)||{};const n=st.name||r.siteName||r.site||"",c=st.country||r.country||"";return c?`${n} (${c})`:n};
+const xlSeason=v=>v?v[0].toUpperCase()+v.slice(1):"";
+async function xlSave(name,head,rows){if(!rows.length){toast("No records of this type yet");return}if(!S.dl){toast("Export isn't available in this view");return}
+  const csv="\ufeff"+[head,...rows].map(r=>r.map(xlCell).join(",")).join("\r\n");
+  try{await S.dl.save({filename:`${name}_${localDay()}.csv`,data:new Blob([csv],{type:"text/csv;charset=utf-8"})})}catch(e){if(e&&e.code!=="declined")toast("Export failed: "+(e.message||e.code))}}
+const whoNm=id=>!id?"":(S.names&&S.names[id])||(S.people&&S.people[id]&&S.people[id].name)||"";
+const partNm=k=>(PARTS.find(p=>p[0]===k)||[k,k])[1];
+$("avXls").onclick=()=>xlSave("Plants_Availability",["Site","Plot ID","Season","Date","Species","Height class (cm)","Shoots available","Shoots browsed","Part browsed","% browsed","Latitude","Longitude","Recorded by","Notes"],
+  S.obs.filter(r=>r.kind==="avail").slice().sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt))).flatMap(r=>(r.classes||[]).map(c=>[xlSite(r),r.plot,xlSeason(r.season),xlDate(r.createdAt),r.species,c.cls,c.avail,c.browsed,(c.parts||[]).map(partNm).join(", "),c.pct,r.lat,r.lon,r.observerId?whoNm(r.observerId):"",r.notes])));
+const ynx={yes:"Yes",no:"No",unsure:"Not sure"};
+$("phXls").onclick=()=>xlSave("Phenology",["Site","Species","Season","Date (dd/mm/yyyy)",...FPQ.map(([,l])=>"Do you see: "+l),"Share of leaves on the whole crown that are green (cover class)","Notes","Plot ID","Latitude","Longitude","Recorded by"],
+  S.obs.filter(r=>r.kind==="phen").slice().sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt))).map(r=>[xlSite(r),r.species,xlSeason(r.season),xlDate(r.createdAt),...FPQ.map(([k])=>ynx[(r.phases||{})[k]]||""),r.greenCover,r.notes,r.plot,r.lat,r.lon,r.observerId?whoNm(r.observerId):""]));
 
 /* ---------- CSV ---------- */
 $("csvBtn").onclick=async()=>{if(!S.obs.length){toast("No records to export yet");return}
@@ -1117,7 +1186,8 @@ function bars(items,max,fmt){return `<div class="bars">${items.map(([l,v,t])=>`<
 function renderAnalysis(){const out=$("analysisOut");const site=$("aSite").value,sea=$("aSeason").value;
   const recs=S.obs.filter(r=>(!site||r.site===site)&&(!sea||r.season===sea));
   const plants=recs.filter(r=>r.kind==="plant"),signs=recs.filter(r=>r.kind==="sign");
-  if(!plants.length&&!signs.length){out.innerHTML=`<div class="empty" style="margin-top:14px">Analysis appears once plant records are saved for this selection: browsing rate per species, preference (Jacobs' index), parts eaten, and habitat comparison.</div>`;return}
+  const avs=recs.filter(r=>r.kind==="avail"),phs=recs.filter(r=>r.kind==="phen");
+  if(!plants.length&&!signs.length&&!avs.length&&!phs.length){out.innerHTML=`<div class="empty" style="margin-top:14px">Analysis appears once plant records are saved for this selection: browsing rate per species, preference (Jacobs' index), parts eaten, and habitat comparison.</div>`;return}
   const N=plants.length,used=plants.filter(p=>p.used),B=used.length;
   const plots=new Set(recs.map(r=>r.site+"|"+r.plot)).size;
   const sp={};plants.forEach(p=>{const k=p.species.trim();const o=sp[k]||(sp[k]={n:0,b:0,st:0,sb:0,int:0});o.n++;if(p.used){o.b++;o.int+=p.intensity||0}if(p.shootsTotal!=null){o.st+=p.shootsTotal;o.sb+=p.used?(p.shootsBrowsed||0):0}});
@@ -1143,7 +1213,23 @@ function renderAnalysis(){const out=$("analysisOut");const site=$("aSite").value
   h+=aiAgreement(recs);
   if(signs.length){const an={};signs.forEach(s=>{const k=ANIMAL_NAME[s.animal]||s.animal;an[k]=(an[k]||0)+(s.count||1)});const ae=Object.entries(an).sort((a,b)=>b[1]-a[1]);
     const mx=ae[0][1];h+=`<h3>Animal signs</h3><p class="hint">Total count of signs per animal across ${new Set(signs.map(s=>s.site+"|"+s.plot)).size} plots.</p>`+bars(ae,mx,v=>v)}
+  h+=availAnalysis(avs)+phenAnalysis(phs);
+  if(!N)h=h.replace(/^<div class="stats"[\s\S]*?<\/div><\/div>/,"");
   out.innerHTML=h}
+function availAnalysis(avs){if(!avs.length)return"";const T={},SP={};
+  avs.forEach(r=>(r.classes||[]).forEach(c=>{const t=T[c.cls]||(T[c.cls]={a:0,b:0});t.a+=c.avail;t.b+=c.browsed;
+    const o=SP[r.species]||(SP[r.species]={});const q=o[c.cls]||(o[c.cls]={a:0,b:0});q.a+=c.avail;q.b+=c.browsed}));
+  const ta=Object.values(T).reduce((x,y)=>x+y.a,0),tb=Object.values(T).reduce((x,y)=>x+y.b,0);
+  let h=`<h3>Shoot availability by height class</h3><p class="hint">${avs.length} species counts in ${new Set(avs.map(r=>r.site+"|"+r.plot)).size} plots · ${ta} shoots available, ${tb} browsed (${pct(ta?tb/ta:NaN)}). Bars show % of shoots browsed in each height class.</p>`;
+  h+=bars(HCLS.filter(c=>T[c]).map(c=>[c.replace("-","–")+" cm",T[c].b/T[c].a,`${pct(T[c].b/T[c].a)} of ${T[c].a}`]),1,pct);
+  const spRows=Object.entries(SP).map(([k,o])=>{const a=HCLS.reduce((x,c)=>x+((o[c]||{}).a||0),0),b=HCLS.reduce((x,c)=>x+((o[c]||{}).b||0),0);return{k,o,a,b}}).sort((x,y)=>y.a-x.a);
+  h+=`<div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>Species</th>${HCLS.map(c=>`<th>${c.replace("-","–")}</th>`).join("")}<th>All</th></tr></thead><tbody>${spRows.map(x=>`<tr><td><i>${esc(x.k)}</i></td>${HCLS.map(c=>{const q=x.o[c];return `<td class="num">${q&&q.a?pct(q.b/q.a)+` <small class="hint">(${q.a})</small>`:"–"}</td>`}).join("")}<td class="num">${pct(x.a?x.b/x.a:NaN)}</td></tr>`).join("")}</tbody></table></div><p class="hint">% browsed, with shoots available in brackets.</p>`;
+  return h}
+function phenAnalysis(phs){if(!phs.length)return"";const SP={};
+  phs.forEach(r=>{const o=SP[r.species]||(SP[r.species]={n:0,y:{},cov:{}});o.n++;FPQ.forEach(([k])=>{if((r.phases||{})[k]==="yes")o.y[k]=(o.y[k]||0)+1});if(r.greenCover)o.cov[r.greenCover]=(o.cov[r.greenCover]||0)+1});
+  const top=o=>Object.entries(o.cov).sort((a,b)=>b[1]-a[1])[0];
+  return `<h3>Field phenology</h3><p class="hint">Share of observations answered “Yes” for each phenophase, per species (${phs.length} observations).</p>
+  <div class="tablewrap"><table><thead><tr><th>Species</th><th>Obs.</th>${FPQ.map(([,l])=>`<th style="white-space:normal;min-width:70px">${esc(l)}</th>`).join("")}<th>Green cover (most common)</th></tr></thead><tbody>${Object.entries(SP).sort((a,b)=>b[1].n-a[1].n).map(([k,o])=>`<tr><td><i>${esc(k)}</i></td><td class="num">${o.n}</td>${FPQ.map(([q])=>`<td class="num">${pct((o.y[q]||0)/o.n)}</td>`).join("")}<td>${esc((top(o)||[""])[0])}</td></tr>`).join("")}</tbody></table></div>`}
 
 /* morphology: browsing rate by trait class, and browse height / bite size per species */
 function morphAnalysis(plants){let h="";const rate=(groups,names,order)=>{const ks=(order||Object.keys(groups)).filter(k=>groups[k]&&groups[k].n);
