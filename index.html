@@ -201,6 +201,7 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
   <label for="acctName">Your name on records<input id="acctName" autocomplete="name" placeholder="e.g. Neema"></label>
   <div class="row"><button id="acctSave" class="btn small" type="button">Save name</button><button id="installBtn" class="btn ghost small" type="button" hidden>Install app</button><button id="signOut" class="btn ghost small" type="button">Sign out</button></div>
   <p id="iosHint" class="hint" hidden style="margin:0">To install on iPhone: tap Share, then “Add to Home Screen”.</p>
+  <p id="offReady" class="hint" style="margin:0">Checking offline readiness…</p>
   <div id="webBox" hidden style="display:grid;gap:10px;border-top:1px solid var(--line);padding-top:12px">
     <b>Post to the website</b>
     <p class="hint" style="margin:0">What you publish here appears on davigherbivores.org within a minute. Only the project leader sees this. Share news, not data or methods.</p>
@@ -1851,6 +1852,20 @@ $("inboxList").addEventListener("click",async e=>{const el=e.target.closest("[da
       await ref(el.dataset.ibdel).delete();toast("Message deleted")}}catch(err){toast("Couldn't update the message: "+(err.code||err.message||err))}});
 /* offline app files */
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(e=>console.warn("Offline cache unavailable:",e));
+/* tells the team whether this phone has everything it needs to work without internet */
+const OFF_NEED=["index.html","https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js","https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js","https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"];
+async function offCheck(){const el=$("offReady");if(!el)return false;
+  if(!("caches" in window)||!("serviceWorker" in navigator)){el.textContent="This browser can't keep the app offline. Use Chrome (Android) or Safari (iPhone).";return false}
+  let ok=false;try{const hits=await Promise.all(OFF_NEED.map(u=>caches.match(u,{ignoreSearch:true})));ok=hits.every(Boolean)}catch(e){}
+  const signed=!!(FB.auth&&FB.auth.currentUser);
+  el.innerHTML=ok&&signed?"✅ <b>Ready to work offline on this phone.</b> Records saved without signal upload by themselves later."
+    :ok?"Offline files saved. Sign in once with internet, then the app works offline."
+    :"⏳ <b>Not ready for offline yet.</b> Keep the app open with internet for a minute, then check again.";
+  el.style.color=ok&&signed?"var(--ok,#1b6b34)":"";
+  if(ok&&signed&&!LS.get("dg_offready_v11",false)){LS.set("dg_offready_v11",true);toast("Ready to work offline on this phone")}
+  return ok}
+(async()=>{for(let i=0;i<20;i++){if(await offCheck()&&FB.auth&&FB.auth.currentUser)break;await new Promise(r=>setTimeout(r,4000))}})();
+$("syncPill").addEventListener("click",()=>setTimeout(offCheck,50));
 
 </script>
 </body>
