@@ -555,7 +555,7 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
   <div class="card" style="display:grid;gap:10px">
     <div class="grid2"><label for="mapSite">Site<select id="mapSite"></select></label>
       <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><button id="mapMe" class="btn ghost small" type="button">Show my location</button><span id="mapInfo" class="hint" style="margin:0"></span></div></div>
-    <div id="fieldMap" style="height:60vh;min-height:320px;border-radius:12px;border:1px solid var(--line);background:var(--bg)"></div>
+    <div id="fieldMap" style="height:60vh;min-height:320px;border-radius:12px;border:1px solid var(--line);background:var(--bg);position:relative;z-index:0;isolation:isolate"></div>
     <p class="hint" id="mapStatus" style="margin:0">Map tiles need internet. Plots still save offline.</p>
     <p class="hint" style="margin:0">🗺️ <b>Offline map:</b> map areas you have looked at with internet are kept on this phone and show without signal. Before a field day, open this map with internet and zoom in on your plots once.</p>
     <div id="navBox" style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px">
