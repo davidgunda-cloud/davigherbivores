@@ -242,6 +242,13 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label for="piSite" style="flex:1 1 160px">Site<select id="piSite"></select></label>
       <label class="btn ghost small" for="piFile" style="margin:0">Choose CSV file</label><input id="piFile" class="vh" type="file" accept=".csv,.txt,text/csv"></div>
     <p id="piMsg" class="hint" style="margin:0" role="status"></p>
+    <details id="sdBox"><summary style="cursor:pointer;font-weight:600">Edit site details (name, country, description, animals)</summary>
+      <div style="display:grid;gap:8px;margin-top:8px">
+        <div class="grid2"><label for="sdName">Site name<input id="sdName" autocomplete="off"></label><label for="sdCountry">Country<input id="sdCountry" autocomplete="off"></label></div>
+        <label for="sdDesc">Description<input id="sdDesc" autocomplete="off"></label>
+        <label for="sdAnimals">Animals expected (comma separated)<input id="sdAnimals" autocomplete="off"></label>
+        <button id="sdSave" class="btn small" type="button" style="justify-self:start">Save site details</button>
+      </div></details>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="piSave" class="btn small" type="button" hidden>Save plot list</button><button id="piClear" class="btn ghost small" type="button" hidden>Remove plot list for this site</button></div>
   </div>
   <div id="restoreBox" hidden style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px">
@@ -833,8 +840,18 @@ $("plot").addEventListener("change",fillPlotCoords);
 
 /* ---------- plot list import (project leader) ---------- */
 const PI={rows:null};
-function piSites(){$("piSite").innerHTML=S.sites.map(x=>`<option value="${esc(x.id)}">${siteLabel(x)}${Array.isArray(x.points)&&x.points.length?` · ${x.points.length} plots`:""}</option>`).join("");
-  const st=siteOf($("piSite").value);$("piClear").hidden=!(st&&Array.isArray(st.points)&&st.points.length)}
+function piSites(){const cur=$("piSite").value;
+  $("piSite").innerHTML=S.sites.map(x=>`<option value="${esc(x.id)}">${x.name?siteLabel(x):"⚠ Name missing – please edit"}${Array.isArray(x.points)&&x.points.length?` · ${x.points.length} plots`:""}</option>`).join("");
+  if(cur&&siteOf(cur))$("piSite").value=cur;
+  const st=siteOf($("piSite").value);$("piClear").hidden=!(st&&Array.isArray(st.points)&&st.points.length);
+  if(st&&document.activeElement&&!document.activeElement.id.startsWith("sd")){$("sdName").value=st.name||"";$("sdCountry").value=st.country||"";$("sdDesc").value=st.description||"";$("sdAnimals").value=(st.animals||[]).join(", ");
+    if(!st.name)$("sdBox").open=true}}
+$("sdSave").onclick=async()=>{const id=$("piSite").value,name=$("sdName").value.trim();if(!id||!S.db)return;if(!name){toast("Please type the site name");return}
+  const d={name,country:$("sdCountry").value.trim(),description:$("sdDesc").value.trim(),animals:$("sdAnimals").value.split(",").map(x=>x.trim()).filter(Boolean)};
+  try{await S.db.collection("sites").doc(id).set(d,{merge:true});toast("Site details saved");setTimeout(piSites,800)}catch(e){toast("Couldn't save: "+(e.code||e.message))}};
+/* 3. automatic repair: a site that lost its name gets name and country back from its own records (each record keeps a copy) */
+function repairSites(){if(!S.canEdit||!S.db)return;S.sites.filter(x=>!x.name).forEach(x=>{const r=(S.obs||[]).filter(o=>o.site===x.id&&o.siteName).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+  if(r&&!(PI.fixed||(PI.fixed={}))[x.id]){PI.fixed[x.id]=true;S.db.collection("sites").doc(x.id).set({name:r.siteName,country:r.country||""},{merge:true});toast(`Restored the name of site “${r.siteName}” from its records`)}})}
 function parseCSV(t){const lines=t.replace(/^\uFEFF/,"").split(/\r?\n/).filter(l=>l.trim());if(!lines.length)return[];
   const d=[";","\t",","].map(c=>[c,(lines[0].match(new RegExp(c==="\t"?"\t":"\\"+c,"g"))||[]).length]).sort((a,b)=>b[1]-a[1])[0][0];
   return lines.map(l=>l.split(d).map(x=>x.trim().replace(/^"|"$/g,"")))}
@@ -853,7 +870,7 @@ $("piFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f
   PI.rows=pts;$("piSave").hidden=!pts.length;
   $("piMsg").innerHTML=`${pts.length} plots read for <b>${esc(siteLabel(siteOf($("piSite").value)||{name:"?"}))}</b>.${bad.length?` ${bad.length} rows skipped (no valid coordinates: rows ${bad.slice(0,10).join(", ")}${bad.length>10?"…":""}).`:""}${dup?` Warning: ${dup} duplicate plot numbers.`:""} Check the site, then tap <b>Save plot list</b>.`};
 $("piSave").onclick=async()=>{if(!PI.rows||!S.db)return;const id=$("piSite").value;
-  try{await S.db.collection("sites").doc(id).set({points:PI.rows},{merge:true});toast(`Plot list saved: ${PI.rows.length} plots`);$("piMsg").textContent=`Saved ${PI.rows.length} plots. They now appear on the map and in “Go to a plot” for the whole team.`;$("piSave").hidden=true;PI.rows=null;setTimeout(piSites,800)}
+  try{await S.db.collection("sites").doc(id).set({points:PI.rows},{merge:true});/* merge: keeps name, country, animals */toast(`Plot list saved: ${PI.rows.length} plots`);$("piMsg").textContent=`Saved ${PI.rows.length} plots. They now appear on the map and in “Go to a plot” for the whole team.`;$("piSave").hidden=true;PI.rows=null;setTimeout(piSites,800)}
   catch(e){toast("Couldn't save the plot list: "+(e.code||e.message))}};
 $("piClear").onclick=async()=>{const id=$("piSite").value;if(!S.db)return;
   if(PI.clr!==id){PI.clr=id;$("piClear").textContent="Tap again to remove";setTimeout(()=>{PI.clr=null;$("piClear").textContent="Remove plot list for this site"},4000);return}
@@ -1894,7 +1911,7 @@ const clean=d=>JSON.parse(JSON.stringify(d,(k,v)=>v===undefined?null:v));
 function bg(p){p.catch(e=>{console.warn(e);toast(e&&e.code==="permission-denied"?"You don't have permission to change that":"A change couldn't be saved: "+(e&&e.message||e))});return Promise.resolve()}
 function wrapDb(fs){
   const toSnap=qs=>({docs:qs.docs.map(d=>({id:d.id,data:()=>d.data(),pending:d.metadata.hasPendingWrites})),size:qs.size,empty:qs.empty});
-  const docRef=r=>({id:r.id,setNow:d=>r.set(clean(d)),deleteNow:()=>r.delete(),set:d=>bg(r.set(clean(d))),update:d=>bg(r.update(clean(d))),delete:()=>bg(r.delete()),get:async()=>{const s=await r.get();return{exists:s.exists,id:s.id,data:()=>s.data()}}});
+  const docRef=r=>({id:r.id,setNow:(d,o)=>o?r.set(clean(d),o):r.set(clean(d)),deleteNow:()=>r.delete(),set:(d,o)=>bg(o?r.set(clean(d),o):r.set(clean(d))),update:d=>bg(r.update(clean(d))),delete:()=>bg(r.delete()),get:async()=>{const s=await r.get();return{exists:s.exists,id:s.id,data:()=>s.data()}}});
   const q=c=>({get:async()=>toSnap(await c.get()),
     onSnapshot:(next,err)=>{const u=c.onSnapshot({includeMetadataChanges:true},qs=>next(toSnap(qs)),e=>{console.warn(e);err&&err(e)});FB.subs.push(u);return u},
     orderBy:(...a)=>q(c.orderBy(...a)),limit:n=>q(c.limit(n)),where:(...a)=>q(c.where(...a))});
@@ -1966,8 +1983,8 @@ $("lgReset").onclick=async()=>{const em=$("lgEmail").value.trim();if(!em){$("lgM
 function showGate(which){document.body.classList.toggle("signedout",which!=="app");$("loginBox").hidden=which!=="login";$("setupBox").hidden=which!=="setup";$("acctBtn").hidden=which!=="app";if(which!=="app"){$("acct").hidden=true;$("inbox").hidden=true;$("inboxBtn").hidden=true}else if(IB.started)$("inboxBtn").hidden=false}
 
 function startData(){const db=S.db,tab=()=>LS.get("dg_tab","record"),pend=(k,snap)=>{S.pend[k]=snap.docs.filter(d=>d.pending).length;updatePill()};
-  db.collection("sites").onSnapshot(snap=>{S.sites=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.name).localeCompare(String(b.name)));LS.set("dg_sites",S.sites);fillSites();try{piSites()}catch(e){}const t=tab();if(t==="pheno")renderPheno();if(t==="cams")renderCams()});
-  db.collection("obs").onSnapshot(snap=>{pend("obs",snap);wxSoon();setTimeout(()=>{pgPublish(false)},500);S.obs=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));updateSpeciesList();fillAnimals();
+  db.collection("sites").onSnapshot(snap=>{S.sites=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.name).localeCompare(String(b.name)));LS.set("dg_sites",S.sites);fillSites();try{piSites();repairSites()}catch(e){}const t=tab();if(t==="pheno")renderPheno();if(t==="cams")renderCams()});
+  db.collection("obs").onSnapshot(snap=>{pend("obs",snap);wxSoon();setTimeout(()=>{pgPublish(false)},500);S.obs=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));try{setTimeout(repairSites,1500)}catch(e){}updateSpeciesList();fillAnimals();
     const t=tab();if(t==="data")renderList();if(t==="analysis")renderAnalysis();if(t==="pheno")renderPheno();if(t==="cams")renderCams()},
     err=>toast(err&&err.code==="permission-denied"?"Your account can't read the shared records. Ask your project leader":"Lost connection to the shared records"));
   db.collection("cams").onSnapshot(snap=>{pend("cams",snap);S.cams=snap.docs.map(d=>({id:d.id,...d.data()}));LS.set("dg_cams",S.cams);if(tab()==="cams")renderCams()});
