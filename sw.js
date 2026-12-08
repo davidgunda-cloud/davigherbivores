@@ -1,6 +1,8 @@
 // DaviGherbivores offline cache: keeps the app itself on the phone so it opens without signal.
 // Records are stored separately by Firebase (on the phone) and sync on their own when there is internet.
-const CACHE = "dg-v11";
+const CACHE = "dg-v12";
+const TILES = "dg-tiles";        // map tiles the user has viewed (kept between app updates)
+const MAX_TILES = 4000;
 const LOCAL = ["./", "index.html", "manifest.json", "firebase-config.js", "icon-192.png", "icon-512.png"];
 const REMOTE = [
   "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js",
@@ -22,7 +24,7 @@ self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all([...LOCAL, ...REMOTE].map(u => store(c, u)))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== TILES).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 // answer from the network, but give up after `ms` (weak signal) and use the saved copy
@@ -41,9 +43,24 @@ function netFirst(req, ms) {
   });
 }
 
+// map tiles: use the saved copy if there is one (works offline, and spares the OpenStreetMap servers); otherwise download and keep it
+async function tile(req) {
+  const c = await caches.open(TILES); const hit = await c.match(req);
+  if (hit) return hit;
+  try {
+    const r = await fetch(req);
+    if (r && (r.ok || r.type === "opaque")) {
+      await c.put(req, r.clone());
+      const ks = await c.keys(); if (ks.length > MAX_TILES) for (const k of ks.slice(0, ks.length - MAX_TILES)) await c.delete(k);
+    }
+    return r;
+  } catch (e) { return new Response("", { status: 504 }); }
+}
+
 self.addEventListener("fetch", e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== "GET") return;
+  if (url.hostname.endsWith("tile.openstreetmap.org")) { e.respondWith(tile(req)); return; }
   // database and sign-in traffic is handled by Firebase itself (it has its own offline storage)
   if (/googleapis\.com$/.test(url.hostname) && !url.hostname.startsWith("fonts.")) return;
   if (url.hostname.endsWith("firebaseapp.com")) return;

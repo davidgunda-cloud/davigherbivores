@@ -557,6 +557,16 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
       <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><button id="mapMe" class="btn ghost small" type="button">Show my location</button><span id="mapInfo" class="hint" style="margin:0"></span></div></div>
     <div id="fieldMap" style="height:60vh;min-height:320px;border-radius:12px;border:1px solid var(--line);background:var(--bg)"></div>
     <p class="hint" id="mapStatus" style="margin:0">Map tiles need internet. Plots still save offline.</p>
+    <p class="hint" style="margin:0">🗺️ <b>Offline map:</b> map areas you have looked at with internet are kept on this phone and show without signal. Before a field day, open this map with internet and zoom in on your plots once.</p>
+    <div id="navBox" style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px">
+      <b>Go to a plot (works without internet)</b>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label for="navPlot" style="flex:1 1 160px">Plot<select id="navPlot"></select></label>
+        <button id="navGo" class="btn small" type="button">Start</button><button id="navStop" class="btn ghost small" type="button" hidden>Stop</button></div>
+      <div id="navOut" hidden style="display:grid;grid-template-columns:110px 1fr;gap:12px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px">
+        <svg id="navArrow" viewBox="0 0 100 100" width="110" height="110" style="transition:transform .3s"><circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="3"/><path d="M50 8 L72 70 L50 58 L28 70 Z" fill="#2f5d3a"/></svg>
+        <div><div id="navDist" style="font-size:32px;font-weight:800;line-height:1.1">–</div><div id="navDir" class="hint" style="margin:4px 0 0"></div><div id="navAcc" class="hint" style="margin:2px 0 0"></div></div>
+      </div>
+    </div>
     <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400"><input id="shareLoc" type="checkbox" style="width:20px;height:20px;margin-top:2px;flex:none"><span><b>Share my location and record my route</b><br><span class="hint" style="margin:0">Only while this app is open, for safety in the field. Team members appear as purple dots for 3 hours after their last update. Turning this off removes your location.</span></span></label>
     <div id="rtBox" style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px">
       <b>Routes walked</b>
@@ -829,6 +839,10 @@ function softChecks(r){const w=[];
       if(c.browsed>0&&!(c.parts||[]).length)w.push(`${c.cls} cm: shoots were browsed but no parts eaten are chosen.`)})}
   if(r.kind==="sign"&&r.count!=null&&r.count>200)w.push(`A count of ${r.count} signs is unusually high. Check the number.`);
   const sig=recSig(r),hit=LS.get("dg_recent",[]).filter(x=>x.s===sig&&Date.now()-x.t<DUP_MIN(r)*60000).pop();
+  if(!hit){const day=new Date().toDateString(),tm=(S.obs||[]).filter(o=>o.kind===r.kind&&new Date(o.createdAt).toDateString()===day&&recSig(o)===sig)
+      .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+    if(tm){const who=tm.observerId===S.myId?"You":(S.names&&S.names[tm.observerId])||"A team member",at=new Date(tm.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+      w.push(`Possible duplicate: ${esc(who)} already recorded ${r.species?`<i>${esc(r.species)}</i>`:"this"} in plot ${esc(r.plot)} today at ${at}${r.kind==="plant"?" with the same height":""}.`)}}
   if(hit){const m=Math.max(1,Math.round((Date.now()-hit.t)/60000));
     w.push(r.kind==="avail"||r.kind==="phen"?`Possible duplicate: <i>${esc(r.species)}</i> was already recorded in plot ${esc(r.plot)} ${m} min ago on this phone. Each species is usually recorded once per plot visit.`
       :`Possible duplicate: a record with the same species, plot and height was saved on this phone ${m} min ago.`)}
@@ -995,12 +1009,13 @@ function loadLeaflet(){if(window.L)return Promise.resolve();if(FM.loading)return
     const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";s.onload=()=>{L.Icon.Default.imagePath="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/";ok()};s.onerror=()=>{FM.loading=null;no()};document.head.appendChild(s)});return FM.loading}
 function plotsFor(site){const by={};const today=new Date().toISOString().slice(0,10);
   (S.obs||[]).filter(r=>r.site===site&&r.lat!=null&&r.lon!=null).forEach(r=>{const k=r.plot||(r.lat.toFixed(5)+","+r.lon.toFixed(5));
-    const b=by[k]||(by[k]={plot:r.plot||"—",lat:r.lat,lon:r.lon,n:0,last:"",today:false});b.n++;if(String(r.createdAt)>b.last)b.last=String(r.createdAt);if(String(r.createdAt).slice(0,10)===today)b.today=true});
+    const b=by[k]||(by[k]={plot:r.plot||"—",lat:0,lon:0,n:0,last:"",today:false});b.lat=(b.lat*b.n+r.lat)/(b.n+1);b.lon=(b.lon*b.n+r.lon)/(b.n+1);b.n++;if(String(r.createdAt)>b.last)b.last=String(r.createdAt);if(String(r.createdAt).slice(0,10)===today)b.today=true});
   return Object.values(by)}
 async function renderMap(){
   const sel=$("mapSite"),cur=sel.value||$("site").value||(S.sites[0]||{}).id||"";
   sel.innerHTML=S.sites.map(s=>`<option value="${esc(s.id)}">${siteLabel(s)}</option>`).join("");sel.value=cur;
-  try{await loadLeaflet()}catch(e){$("mapStatus").textContent="The map could not load. Check your internet connection and open this tab again.";return}
+  navPlots();
+  try{await loadLeaflet()}catch(e){$("mapStatus").textContent="The map could not load. Check your internet connection and open this tab again. 'Go to a plot' below still works.";return}
   if(!FM.map){FM.map=L.map("fieldMap");L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap"}).addTo(FM.map);FM.layer=L.layerGroup().addTo(FM.map)}
   setTimeout(()=>FM.map.invalidateSize(),50);
   FM.layer.clearLayers();const site=sel.value,pts=plotsFor(site),bounds=[];
@@ -1010,9 +1025,42 @@ async function renderMap(){
   const done=pts.filter(p=>p.today).length;$("mapInfo").textContent=`${pts.length} plot${pts.length===1?"":"s"} · ${done} today`;
   $("mapStatus").textContent=pts.length?"Green: recorded today. Brown: recorded earlier. Tap a dot for details.":"No plots with GPS for this site yet. Use “Use my location” on the Record tab when you save a record.";
   if(bounds.length)FM.map.fitBounds(bounds,{padding:[30,30],maxZoom:17});else{const st=siteOf(site);FM.map.setView([st&&st.lat||0,st&&st.lon||20],st&&st.lat?12:2)}
-  drawTeam();drawRoutes(false);
+  drawTeam();drawRoutes(false);navPlots();
 }
 $("mapSite").onchange=renderMap;
+
+/* ---------- go to a plot: distance and direction from GPS (+ compass when the phone has one) ---------- */
+const NAV={watch:null,target:null,me:null,heading:null,line:null,dot:null,arrived:false};
+const toRad=x=>x*Math.PI/180,toDeg=x=>x*180/Math.PI;
+function bearingTo(a,b,c,d){const y=Math.sin(toRad(d-b))*Math.cos(toRad(c)),x=Math.cos(toRad(a))*Math.sin(toRad(c))-Math.sin(toRad(a))*Math.cos(toRad(c))*Math.cos(toRad(d-b));return (toDeg(Math.atan2(y,x))+360)%360}
+const CARD=["N","NE","E","SE","S","SW","W","NW"],card=b=>CARD[Math.round(b/45)%8];
+function navPlots(){const site=$("mapSite").value||$("site").value;const pts=plotsFor(site).sort((a,b)=>String(a.plot).localeCompare(String(b.plot),undefined,{numeric:true}));
+  const sel=$("navPlot"),cur=sel.value;sel.innerHTML=pts.length?pts.map((p,i)=>`<option value="${i}">Plot ${esc(p.plot)}${p.today?" (done today)":""}</option>`).join(""):'<option value="">No plots with GPS yet</option>';
+  if(cur&&sel.querySelector(`option[value="${cur}"]`))sel.value=cur;NAV.list=pts}
+function navDraw(){const t=NAV.target,m=NAV.me;if(!t||!m)return;
+  const km=kmBetween(m.lat,m.lon,t.lat,t.lon),b=bearingTo(m.lat,m.lon,t.lat,t.lon);
+  $("navDist").textContent=km<1?`${Math.round(km*1000)} m`:`${km.toFixed(km<10?2:1)} km`;
+  const rel=NAV.heading==null?b:(b-NAV.heading+360)%360;$("navArrow").style.transform=`rotate(${rel}deg)`;
+  $("navDir").textContent=NAV.heading==null?`Head ${card(b)} (${Math.round(b)}° from north). Arrow: direction with north at the top.`:`Head ${card(b)} (${Math.round(b)}°). Arrow points the way, hold the phone flat.`;
+  $("navAcc").textContent=`Plot ${t.plot} · your GPS ±${Math.round(m.acc)} m`;
+  if(km*1000<=Math.max(15,m.acc)&&!NAV.arrived){NAV.arrived=true;toast(`You have arrived at plot ${t.plot}`);if(navigator.vibrate)navigator.vibrate([200,100,200])}
+  if(window.L&&FM.map){const a=[m.lat,m.lon],z=[t.lat,t.lon];
+    if(!NAV.line){NAV.line=L.polyline([a,z],{color:"#2f5d3a",weight:3,dashArray:"6 6"}).addTo(FM.map);NAV.dot=L.circleMarker(a,{radius:7,color:"#fff",weight:2,fillColor:"#1e5a86",fillOpacity:1}).addTo(FM.map)}
+    else{NAV.line.setLatLngs([a,z]);NAV.dot.setLatLng(a)}}}
+function onHeading(e){let h=null;if(typeof e.webkitCompassHeading==="number")h=e.webkitCompassHeading;else if(e.absolute&&typeof e.alpha==="number")h=(360-e.alpha)%360;
+  if(h!=null){NAV.heading=h;navDraw()}}
+$("navGo").onclick=async()=>{const i=$("navPlot").value;if(i===""||!NAV.list||!NAV.list[i]){toast("No plot with GPS for this site yet");return}
+  if(!navigator.geolocation){toast("This phone has no GPS access in the browser");return}
+  NAV.target=NAV.list[i];NAV.arrived=false;NAV.heading=null;
+  try{if(window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==="function")await DeviceOrientationEvent.requestPermission()}catch(e){}
+  window.addEventListener("deviceorientationabsolute",onHeading,true);window.addEventListener("deviceorientation",onHeading,true);
+  if(NAV.watch!=null)navigator.geolocation.clearWatch(NAV.watch);
+  NAV.watch=navigator.geolocation.watchPosition(p=>{NAV.me={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy};navDraw()},
+    e=>toast(e.code===1?"Location is blocked for this app in the browser settings":"Waiting for GPS… go to an open spot"),{enableHighAccuracy:true,maximumAge:3000,timeout:30000});
+  $("navOut").hidden=false;$("navStop").hidden=false;$("navGo").textContent="Restart";$("navDist").textContent="…";$("navDir").textContent="Waiting for GPS…";$("navAcc").textContent=""};
+$("navStop").onclick=()=>{if(NAV.watch!=null)navigator.geolocation.clearWatch(NAV.watch);NAV.watch=null;window.removeEventListener("deviceorientationabsolute",onHeading,true);window.removeEventListener("deviceorientation",onHeading,true);
+  $("navOut").hidden=true;$("navStop").hidden=true;$("navGo").textContent="Start";if(NAV.line&&FM.map){FM.map.removeLayer(NAV.line);FM.map.removeLayer(NAV.dot)}NAV.line=NAV.dot=null};
+$("navPlot").onchange=()=>{if(NAV.watch!=null){NAV.target=NAV.list[$("navPlot").value];NAV.arrived=false;navDraw()}};
 
 /* ---------- routes walked (from the 7-day route kept in "locations") ---------- */
 const RT_COL=["#2563eb","#d9480f","#7c3aed","#0f766e","#be185d","#a16207","#4338ca","#15803d"];
