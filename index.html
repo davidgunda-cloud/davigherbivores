@@ -458,6 +458,14 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
     <p class="hint" style="margin:-4px 0 0">Measured weather (temperature, humidity, rain, cloud, wind) is added automatically from the GPS point, now if online or later when the phone is back online.</p>
     <label for="notes">Notes
       <textarea id="notes" rows="2"></textarea></label>
+    <div class="row" id="voiceRow" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:-4px">
+      <button id="dictBtn" class="btn ghost small" type="button" hidden>🎤 Dictate note</button>
+      <select id="dictLang" hidden style="width:auto"><option value="sw-TZ">Kiswahili</option><option value="en-GB">English</option></select>
+      <button id="vnBtn" class="btn ghost small" type="button" hidden>● Record voice note</button>
+      <span id="vnInfo" class="hint" style="margin:0"></span>
+    </div>
+    <audio id="vnPlay" controls hidden style="width:100%;margin-top:4px"></audio>
+    <div id="chkBox" hidden style="border:1px solid #b8860b;background:rgba(217,164,65,.12);border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.4"></div>
     <button id="saveBtn" class="btn" type="button">Save record</button>
   </div>
 </section>
@@ -800,16 +808,74 @@ async function addRecGPS(r){let f=GPSFIX.last&&Date.now()-GPSFIX.last.t<120000?G
   if(r.lat==null||r.lon==null){r.lat=r.recLat;r.lon=r.recLon;r.latFrom="auto";if(r.weatherStatus==="none")r.weatherStatus="pending"}return true}
 const gpsNote=r=>r.gpsStatus==="auto"?` · GPS ±${r.recAcc} m`:r.gpsStatus==="blocked"?". No GPS: location is blocked for this app in Chrome's settings":". No GPS fix yet (try in the open)";
 
+/* ---------- checks while recording (warnings: tap Save again to keep) ---------- */
+function kmBetween(a,b,c,d){const R=6371,t=x=>x*Math.PI/180,dl=t(c-a),dn=t(d-b);const h=Math.sin(dl/2)**2+Math.cos(t(a))*Math.cos(t(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function recSig(r){return [r.kind,(r.species||r.animal||"").toLowerCase(),r.site,r.plot,r.kind==="avail"?(r.classes||[]).map(c=>c.cls+":"+c.avail+"/"+c.browsed).join(","):(r.height??"")+"|"+(r.signType||"")].join("~")}
+function softChecks(r){const w=[];
+  if(r.gpsStatus==="blocked")w.push("No GPS: location is blocked for this app. The record will have no position.");
+  else if(r.gpsStatus!=="auto")w.push("No GPS fix yet. Move to an open spot and wait a few seconds, or save without a position.");
+  else if(r.recAcc>30)w.push(`GPS accuracy is poor (±${r.recAcc} m). Wait a few seconds in the open for a better fix.`);
+  if(r.gpsStatus==="auto"&&r.latFrom!=="auto"&&r.lat!=null&&r.lon!=null){const km=kmBetween(r.lat,r.lon,r.recLat,r.recLon);
+    if(km>0.5)w.push(`You are ${km<10?km.toFixed(1):Math.round(km)} km from the coordinates entered for plot ${esc(r.plot)}. Is this the right plot?`)}
+  if(r.kind==="plant"){
+    if(r.used&&!(r.parts||[]).length)w.push("Marked as browsed, but no parts eaten are chosen.");
+    if(r.used&&r.shootsTotal!=null&&r.shootsBrowsed==null)w.push("Marked as browsed: how many shoots were browsed?");
+    if(r.height!=null&&(r.height<=0||r.height>2500))w.push(`Plant height ${r.height} cm looks unusual. Check the unit (cm).`);
+    if(r.shootsTotal!=null&&r.shootsTotal>500)w.push(`${r.shootsTotal} shoots available is unusually high. Check the number.`)}
+  if(r.kind==="avail"){(r.classes||[]).forEach(c=>{if(c.avail>300)w.push(`${c.avail} shoots available in ${c.cls} cm is unusually high. Check the number.`);
+      if(c.browsed>0&&!(c.parts||[]).length)w.push(`${c.cls} cm: shoots were browsed but no parts eaten are chosen.`)})}
+  if(r.kind==="sign"&&r.count!=null&&r.count>200)w.push(`A count of ${r.count} signs is unusually high. Check the number.`);
+  const recent=LS.get("dg_recent",[]).filter(x=>Date.now()-x.t<20*60000);
+  if(recent.some(x=>x.s===recSig(r)))w.push("This looks like a duplicate: a record with the same species, plot and values was saved on this phone in the last 20 minutes.");
+  return w}
+function showChecks(w){const b=$("chkBox");if(!w.length){b.hidden=true;b.innerHTML="";return}
+  b.innerHTML=`<b>Please check before saving:</b><ul style="margin:6px 0 6px 18px;padding:0">${w.map(x=>`<li>${x}</li>`).join("")}</ul><span>Fix it and tap <b>Save record</b>, or tap <b>Save record</b> again to save anyway.</span>`;b.hidden=false;b.scrollIntoView({block:"center",behavior:"smooth"})}
+
+/* ---------- voice: dictation (needs internet on most phones) and short voice notes (work offline) ---------- */
+const VN={rec:null,chunks:[],data:null,dur:0,t0:0,timer:null};
+(function(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(SR){$("dictBtn").hidden=false;$("dictLang").hidden=false;let rg=null;
+    $("dictBtn").onclick=()=>{if(rg){rg.stop();return}
+      if(!navigator.onLine){toast("Dictation needs internet on most phones. Use 'Record voice note' instead.");return}
+      rg=new SR();rg.lang=$("dictLang").value;rg.interimResults=false;rg.maxAlternatives=1;
+      rg.onresult=e=>{const t=[...e.results].map(x=>x[0].transcript).join(" ").trim();if(t){const n=$("notes");n.value=(n.value.trim()?n.value.trim()+" ":"")+t}};
+      rg.onerror=e=>toast(e.error==="not-allowed"?"Microphone is blocked for this app in the browser settings":"Dictation stopped ("+e.error+")");
+      rg.onend=()=>{rg=null;$("dictBtn").textContent="🎤 Dictate note"};
+      try{rg.start();$("dictBtn").textContent="■ Stop dictation"}catch(e){rg=null}}}
+  if(navigator.mediaDevices&&window.MediaRecorder){$("vnBtn").hidden=false;
+    const MAX=60;const type=["audio/webm;codecs=opus","audio/mp4","audio/ogg;codecs=opus","audio/webm"].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||"";
+    $("vnBtn").onclick=async()=>{
+      if(VN.rec){VN.rec.stop();return}
+      if(VN.data){VN.data=null;VN.dur=0;$("vnPlay").hidden=true;$("vnPlay").removeAttribute("src");$("vnInfo").textContent="";$("vnBtn").textContent="● Record voice note";return}
+      let st;try{st=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){toast("Microphone is blocked for this app in the browser settings");return}
+      VN.chunks=[];const opt=type?{mimeType:type,audioBitsPerSecond:16000}:{audioBitsPerSecond:16000};
+      try{VN.rec=new MediaRecorder(st,opt)}catch(e){VN.rec=new MediaRecorder(st)}
+      VN.rec.ondataavailable=e=>{if(e.data&&e.data.size)VN.chunks.push(e.data)};
+      VN.rec.onstop=async()=>{clearInterval(VN.timer);st.getTracks().forEach(t=>t.stop());VN.dur=Math.round((Date.now()-VN.t0)/1000);
+        const blob=new Blob(VN.chunks,{type:VN.rec.mimeType||type||"audio/webm"});VN.rec=null;
+        if(blob.size>700000){toast("Voice note too long, please keep it under a minute");$("vnBtn").textContent="● Record voice note";$("vnInfo").textContent="";return}
+        VN.data=await blobToDataURL(blob);$("vnPlay").src=VN.data;$("vnPlay").hidden=false;
+        $("vnInfo").textContent=`Voice note ready (${VN.dur} s). It is saved with the record.`;$("vnBtn").textContent="✕ Delete voice note"};
+      VN.t0=Date.now();VN.rec.start();$("vnBtn").textContent="■ Stop recording";
+      VN.timer=setInterval(()=>{const s=Math.round((Date.now()-VN.t0)/1000);$("vnInfo").textContent=`Recording… ${s} s (max ${MAX} s)`;if(s>=MAX&&VN.rec)VN.rec.stop()},500)}}
+})();
+
 $("saveBtn").onclick=async()=>{let r;try{r=buildRecord()}catch(e){toast(e.message);return}
+  if(VN.rec){toast("Stop the voice recording first");return}
+  if(VN.data){r.voiceNote=VN.data;r.voiceSec=VN.dur}
   const photo=S.recPhoto;$("saveBtn").disabled=true;const sLbl=$("saveBtn").textContent;$("saveBtn").textContent="Getting GPS…";
   try{await addRecGPS(r)}catch(e){}$("saveBtn").textContent=sLbl;
+  const warns=softChecks(r),wsig=recSig(r)+"#"+warns.join("|");
+  if(warns.length&&S.chkOk!==wsig){S.chkOk=wsig;showChecks(warns);$("saveBtn").disabled=false;return}
+  S.chkOk=null;showChecks([]);
+  {const rc=LS.get("dg_recent",[]).filter(x=>Date.now()-x.t<20*60000);rc.push({s:recSig(r),t:Date.now()});LS.set("dg_recent",rc.slice(-50))}
   try{if(!S.db)throw new Error("offline");await pushOne(r,photo);toast((navigator.onLine?"Saved":"Saved on this phone. It will sync when you have signal")+gpsNote(r))}
   catch(e){const entry={r};if(photo)entry.photo=await blobToDataURL(photo);S.outbox.push(entry);
     if(!LS.set("dg_outbox",S.outbox)){delete entry.photo;LS.set("dg_outbox",S.outbox);toast("Saved on this phone without the photo (storage full)")}else toast("No connection: saved on this phone, will upload later");updatePill()}
   finally{$("saveBtn").disabled=false}
   resetObs()};
 
-function resetObs(){$("avSpecies").value="";$("fpSpecies").value="";$("fpCover").value="";HCLS.forEach((c,i)=>{$("avA"+i).value="";$("avB"+i).value="";$("avPc"+i).textContent="–";clearChips($("avP"+i));$("avP"+i).hidden=true});$("fpQs").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed","false"));S.aiSug=null;S.spOk=null;$("spHint").hidden=true;["species","height","shootsTot","shootsBr","notes","brMin","brMax","biteD","labId"].forEach(k=>$(k).value="");
+function resetObs(){VN.data=null;VN.dur=0;$("vnPlay").hidden=true;$("vnPlay").removeAttribute("src");$("vnInfo").textContent="";if(!$("vnBtn").hidden)$("vnBtn").textContent="● Record voice note";showChecks([]);S.chkOk=null;$("avSpecies").value="";$("fpSpecies").value="";$("fpCover").value="";HCLS.forEach((c,i)=>{$("avA"+i).value="";$("avB"+i).value="";$("avPc"+i).textContent="–";clearChips($("avP"+i));$("avP"+i).hidden=true});$("fpQs").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed","false"));S.aiSug=null;S.spOk=null;$("spHint").hidden=true;["species","height","shootsTot","shootsBr","notes","brMin","brMax","biteD","labId"].forEach(k=>$(k).value="");
   if(!$("morphKeep").checked){[...MORPH_NUM,...MORPH_SEL].forEach(k=>$(k).value="");clearChips($("lTraits"))}$("sCount").value="1";clearChips($("pheno"));clearChips($("parts"));setUsed(false);
   $("pCert").value="sure";$("sCert").value="sure";S.recPhoto=null;$("recPhoto").value="";$("recGallery").value="";$("recPhotoPrev").hidden=true}
 
@@ -877,6 +943,8 @@ async function renderList(){const el=$("recList");bkInfo();renderDash();
       <div class="m">${esc(siteName(r))} ·${esc(r.plot)} · ${esc(HAB_NAME[r.habitat]||r.habitat)} · ${esc(r.season)}</div>
       <div class="m">${isNaN(d)?"":d.toLocaleDateString()+" "+d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}${who?" · "+who:""}</div>
       ${wxLine(r)}
+      ${r.notes?`<div class="m" style="font-style:italic">“${esc(r.notes)}”</div>`:""}
+      ${r.voiceNote&&/^data:audio\//.test(r.voiceNote)?`<audio controls preload="none" src="${r.voiceNote}" style="width:100%;grid-column:1/-1"></audio>`:""}
       ${r.photoId?`<img data-photo="${esc(r.photoId)}" alt="">`:""}${del}</div>`}).join("");
   el.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{const id=b.dataset.del;
     if(S.confirmDel!==id){S.confirmDel=id;renderList();return}
@@ -1174,7 +1242,7 @@ $("phXls").onclick=()=>xlSave("Phenology",["Site","Species","Season","Date (dd/m
 
 /* ---------- CSV ---------- */
 $("csvBtn").onclick=async()=>{if(!S.obs.length){toast("No records to export yet");return}
-  const cols=["createdAt","kind","site","siteName","country","season","habitat","plot","lat","lon","recLat","recLon","recAcc","gpsStatus","species","certainty","aiSuggestion","aiConfidence","aiAgreed","labId","growth","height","phenology","shootsTotal","used","parts","shootsBrowsed","intensity","canopy","stemDiam","stems","branching","spines","spineLength","leafType","leafLength","leafWidth","leafArea","leafAreaMethod","leafTraits","browseMin","browseMax","biteDiam","signType","animal","count","freshness","notes","photoId",...WX_COLS];
+  const cols=["createdAt","kind","site","siteName","country","season","habitat","plot","lat","lon","recLat","recLon","recAcc","gpsStatus","species","certainty","aiSuggestion","aiConfidence","aiAgreed","labId","growth","height","phenology","shootsTotal","used","parts","shootsBrowsed","intensity","canopy","stemDiam","stems","branching","spines","spineLength","leafType","leafLength","leafWidth","leafArea","leafAreaMethod","leafTraits","browseMin","browseMax","biteDiam","signType","animal","count","freshness","notes","voiceSec","photoId",...WX_COLS];
   const cell=v=>{if(Array.isArray(v))v=v.join("; ");if(v==null)return"";const s=String(v);return/[",\n;]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
   const csv=[cols.join(","),...S.obs.map(r=>cols.map(c=>cell(wxCell(r,c))).join(","))].join("\n");
   if(!S.dl){toast("Export isn't available in this view");return}
