@@ -1761,10 +1761,16 @@ function renderCams(){fillCamSites();const site=$("cSite").value,cams=siteCams(s
   else h+=`<p class="hint" style="margin-top:12px">No animal photos saved for this site yet.</p>`;
   h+=aiAgreement(dets.filter(d=>d.aiSpecies).map(d=>({aiSuggestion:d.aiSpecies,aiAgreed:d.aiAgreed})));
   out.innerHTML=h;const ca=$("cAct");if(ca)ca.onchange=()=>{S.actSp=ca.value;renderCams()}}
-$("camCsv").onclick=async()=>{const site=$("cSite").value,rows=S.camobs.filter(d=>d.site===site);if(!rows.length){toast("No camera records to export for this site");return}
+$("camCsv").onclick=async()=>{const site=$("cSite").value,rows=S.camobs.filter(d=>d.site===site),cams=siteCams(site);if(!rows.length&&!cams.length){toast("No camera records to export for this site");return}
   if(!S.dl){toast("Export isn't available in this view");return}
-  const cols=["site","plot","camId","takenAt","timeSource","species","count","certainty","photoId","createdAt",...WX_COLS.filter(c=>c.startsWith("wx_"))],cell=v=>{if(v==null)return"";const s=String(v);return/[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
-  const csv=[cols.join(","),...rows.sort((a,b)=>a.takenAt<b.takenAt?-1:1).map(r=>cols.map(c=>cell(wxCell(r,c))).join(","))].join("\n");
+  /* every row carries its camera's deployment, so the analysis app can work out trap-nights; cameras with no detections get one empty row */
+  const camOf=r=>S.cams.find(k=>k.id===r.cam)||cams.find(k=>String(k.camId)===String(r.camId))||{};
+  const dep=c=>({camSetup:c.setup||"",camCollected:c.collected||"",trapNights:sumV(trapNightsByMonth(c))});
+  const st=siteOf(site)||{};
+  const out=rows.map(r=>{const c=camOf(r);return Object.assign({},r,{siteName:st.name||"",plot:r.plot||c.plot||"",camId:r.camId||c.camId||""},dep(c))});
+  cams.filter(c=>!rows.some(r=>camOf(r).id===c.id)).forEach(c=>out.push(Object.assign({site,siteName:st.name||"",plot:c.plot||"",camId:c.camId||"",species:"",count:0},dep(c))));
+  const cols=["site","siteName","plot","camId","camSetup","camCollected","trapNights","takenAt","timeSource","species","count","certainty","photoId","createdAt",...WX_COLS.filter(c=>c.startsWith("wx_"))],cell=v=>{if(v==null)return"";const s=String(v);return/[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+  const csv=[cols.join(","),...out.sort((a,b)=>String(a.takenAt||"")<String(b.takenAt||"")?-1:1).map(r=>cols.map(c=>cell(wxCell(r,c))).join(","))].join("\n");
   try{await S.dl.save({filename:`davigherbivores_cameras_${site}_${new Date().toISOString().slice(0,10)}.csv`,data:csv})}catch(e){if(e&&e.code!=="declined")toast("Export failed: "+(e.message||e.code))}};
 
 /* ---------- leaf size from a photo ----------
