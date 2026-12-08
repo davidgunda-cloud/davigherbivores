@@ -810,7 +810,10 @@ const gpsNote=r=>r.gpsStatus==="auto"?` · GPS ±${r.recAcc} m`:r.gpsStatus==="b
 
 /* ---------- checks while recording (warnings: tap Save again to keep) ---------- */
 function kmBetween(a,b,c,d){const R=6371,t=x=>x*Math.PI/180,dl=t(c-a),dn=t(d-b);const h=Math.sin(dl/2)**2+Math.cos(t(a))*Math.cos(t(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
-function recSig(r){return [r.kind,(r.species||r.animal||"").toLowerCase(),r.site,r.plot,r.kind==="avail"?(r.classes||[]).map(c=>c.cls+":"+c.avail+"/"+c.browsed).join(","):(r.height??"")+"|"+(r.signType||"")].join("~")}
+/* availability and phenology: one record per species per plot visit, so the same species + plot is enough to warn */
+function recSig(r){const sp=(r.species||r.animal||"").toLowerCase().trim();
+  return r.kind==="avail"||r.kind==="phen"?[r.kind,sp,r.site,r.plot].join("~"):[r.kind,sp,r.site,r.plot,(r.height??"")+"|"+(r.signType||"")].join("~")}
+const DUP_MIN=r=>r.kind==="avail"||r.kind==="phen"?90:20;
 function softChecks(r){const w=[];
   if(r.gpsStatus==="blocked")w.push("No GPS: location is blocked for this app. The record will have no position.");
   else if(r.gpsStatus!=="auto")w.push("No GPS fix yet. Move to an open spot and wait a few seconds, or save without a position.");
@@ -825,8 +828,10 @@ function softChecks(r){const w=[];
   if(r.kind==="avail"){(r.classes||[]).forEach(c=>{if(c.avail>300)w.push(`${c.avail} shoots available in ${c.cls} cm is unusually high. Check the number.`);
       if(c.browsed>0&&!(c.parts||[]).length)w.push(`${c.cls} cm: shoots were browsed but no parts eaten are chosen.`)})}
   if(r.kind==="sign"&&r.count!=null&&r.count>200)w.push(`A count of ${r.count} signs is unusually high. Check the number.`);
-  const recent=LS.get("dg_recent",[]).filter(x=>Date.now()-x.t<20*60000);
-  if(recent.some(x=>x.s===recSig(r)))w.push("This looks like a duplicate: a record with the same species, plot and values was saved on this phone in the last 20 minutes.");
+  const sig=recSig(r),hit=LS.get("dg_recent",[]).filter(x=>x.s===sig&&Date.now()-x.t<DUP_MIN(r)*60000).pop();
+  if(hit){const m=Math.max(1,Math.round((Date.now()-hit.t)/60000));
+    w.push(r.kind==="avail"||r.kind==="phen"?`Possible duplicate: <i>${esc(r.species)}</i> was already recorded in plot ${esc(r.plot)} ${m} min ago on this phone. Each species is usually recorded once per plot visit.`
+      :`Possible duplicate: a record with the same species, plot and height was saved on this phone ${m} min ago.`)}
   return w}
 function showChecks(w){const b=$("chkBox");if(!w.length){b.hidden=true;b.innerHTML="";return}
   b.innerHTML=`<b>Please check before saving:</b><ul style="margin:6px 0 6px 18px;padding:0">${w.map(x=>`<li>${x}</li>`).join("")}</ul><span>Fix it and tap <b>Save record</b>, or tap <b>Save record</b> again to save anyway.</span>`;b.hidden=false;b.scrollIntoView({block:"center",behavior:"smooth"})}
@@ -868,7 +873,7 @@ $("saveBtn").onclick=async()=>{let r;try{r=buildRecord()}catch(e){toast(e.messag
   const warns=softChecks(r),wsig=recSig(r)+"#"+warns.join("|");
   if(warns.length&&S.chkOk!==wsig){S.chkOk=wsig;showChecks(warns);$("saveBtn").disabled=false;return}
   S.chkOk=null;showChecks([]);
-  {const rc=LS.get("dg_recent",[]).filter(x=>Date.now()-x.t<20*60000);rc.push({s:recSig(r),t:Date.now()});LS.set("dg_recent",rc.slice(-50))}
+  {const rc=LS.get("dg_recent",[]).filter(x=>Date.now()-x.t<90*60000);rc.push({s:recSig(r),t:Date.now()});LS.set("dg_recent",rc.slice(-50))}
   try{if(!S.db)throw new Error("offline");await pushOne(r,photo);toast((navigator.onLine?"Saved":"Saved on this phone. It will sync when you have signal")+gpsNote(r))}
   catch(e){const entry={r};if(photo)entry.photo=await blobToDataURL(photo);S.outbox.push(entry);
     if(!LS.set("dg_outbox",S.outbox)){delete entry.photo;LS.set("dg_outbox",S.outbox);toast("Saved on this phone without the photo (storage full)")}else toast("No connection: saved on this phone, will upload later");updatePill()}
