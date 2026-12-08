@@ -570,8 +570,13 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
   <div class="card" style="display:grid;gap:10px">
     <div class="grid2"><label for="mapSite">Site<select id="mapSite"></select></label>
       <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><button id="mapMe" class="btn ghost small" type="button">Show my location</button><span id="mapInfo" class="hint" style="margin:0"></span></div></div>
+    <div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+      <label for="mapMode">Colour plots by<select id="mapMode"><option value="visit">Visits (recorded today / earlier)</option><option value="browse">Browsing heat map (% browsed)</option></select></label>
+      <label for="mapSea" class="heatOpt" hidden>Season<select id="mapSea"></select></label>
+      <label for="mapSp" class="heatOpt" hidden>Plant species<select id="mapSp"></select></label></div>
     <div id="fieldMap" style="height:60vh;min-height:320px;border-radius:12px;border:1px solid var(--line);background:var(--bg);position:relative;z-index:0;isolation:isolate"></div>
     <p class="hint" id="mapStatus" style="margin:0">Map tiles need internet. Plots still save offline.</p>
+    <div id="mapHeat" hidden style="display:grid;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px"></div>
     <p class="hint" style="margin:0">🗺️ <b>Offline map:</b> map areas you have looked at with internet are kept on this phone and show without signal. Before a field day, open this map with internet and zoom in on your plots once.</p>
     <div id="navBox" style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px">
       <b>Go to a plot (works without internet)</b>
@@ -1071,6 +1076,39 @@ function plotsFor(site){const by={};const today=new Date().toISOString().slice(0
   const st=siteOf(site),fixed=(st&&Array.isArray(st.points))?st.points:[];
   fixed.forEach(q=>{const k=String(q.p);const b=by[k];if(b){b.lat=q.la;b.lon=q.lo;b.fixed=true}else by[k]={plot:k,lat:q.la,lon:q.lo,n:0,last:"",today:false,fixed:true}});
   return Object.values(by)}
+/* ---------- Phase 5: browsing heat map ---------- */
+const HEAT_COL=[[0,"#ffffb2","0%"],[.10,"#fed976","1–10%"],[.25,"#feb24c","10–25%"],[.50,"#fd8d3c","25–50%"],[.75,"#f03b20","50–75%"],[1.01,"#bd0026","over 75%"]];
+function heatCol(v){if(v==null||!isFinite(v))return"#8a8f86";if(v===0)return HEAT_COL[0][1];for(let i=1;i<HEAT_COL.length;i++)if(v<=HEAT_COL[i][0])return HEAT_COL[i][1];return HEAT_COL[5][1]}
+function heatRecs(site,sea,sp){return (S.obs||[]).filter(r=>r.site===site&&(r.kind==="avail"||r.kind==="plant")&&(!sea||r.season===sea)&&(!sp||String(r.species||"").trim()===sp))}
+function browseStats(site,sea,sp){const by={};
+  heatRecs(site,sea,sp).forEach(r=>{const k=r.plot||(r.lat!=null&&r.lon!=null?r.lat.toFixed(5)+","+r.lon.toFixed(5):null);if(!k)return;
+    const o=by[k]||(by[k]={sa:0,sb:0,pn:0,pb:0,sp:{}});const spn=String(r.species||"?").trim();const q=o.sp[spn]||(o.sp[spn]={a:0,b:0,n:0,u:0});
+    if(r.shootsTotal!=null&&r.shootsTotal>0){const b=r.kind==="avail"?(r.shootsBrowsed||0):(r.used?(r.shootsBrowsed||0):0);o.sa+=r.shootsTotal;o.sb+=b;q.a+=r.shootsTotal;q.b+=b}
+    if(r.kind==="plant"){o.pn++;q.n++;if(r.used){o.pb++;q.u++}}});
+  Object.values(by).forEach(o=>{o.v=o.sa>0?o.sb/o.sa:(o.pn?o.pb/o.pn:null);o.src=o.sa>0?"shoots":"plants"});return by}
+function heatOptions(site){const recs=heatRecs(site,"","");const keep=(sel,list,all)=>{const cur=sel.value;sel.innerHTML=`<option value="">${all}</option>`+list.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join("");if(list.includes(cur))sel.value=cur};
+  const seas=[...new Set(recs.map(r=>r.season).filter(Boolean))].sort();keep($("mapSea"),seas,"All seasons");$("mapSea").querySelectorAll("option").forEach(o=>{if(o.value)o.textContent=xlSeason(o.value)});
+  keep($("mapSp"),[...new Set(recs.map(r=>String(r.species||"").trim()).filter(Boolean))].sort(),"All species")}
+function heatLegend(on){if(FM.legend){FM.legend.remove();FM.legend=null}if(!on||!FM.map)return;
+  FM.legend=L.control({position:"bottomright"});FM.legend.onAdd=()=>{const d=L.DomUtil.create("div");d.style.cssText="background:#fff;color:#222;padding:6px 8px;border-radius:8px;font:12px/1.35 sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.35)";
+    d.innerHTML="<b>% browsed</b><br>"+HEAT_COL.map(([,c,l])=>`<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c};border:1px solid #999;vertical-align:-2px"></span> ${l}`).join("<br>")+`<br><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#8a8f86;vertical-align:-2px"></span> no data`;return d};FM.legend.addTo(FM.map)}
+function heatSummary(site,pts){const box=$("mapHeat");const sea=$("mapSea").value,sp=$("mapSp").value;const d=pts.filter(p=>p.st&&p.st.v!=null);
+  if(!d.length){box.innerHTML=`<p class="hint" style="margin:0">No browsing data for this choice yet. The heat map uses <b>Availability</b> and <b>Plant</b> records that have a plot number or GPS.</p>`;return}
+  let sa=0,sb=0,pn=0,pb=0;d.forEach(p=>{sa+=p.st.sa;sb+=p.st.sb;pn+=p.st.pn;pb+=p.st.pb});const all=sa>0?sb/sa:pb/pn;
+  const top=d.slice().sort((a,b)=>b.st.v-a.st.v).slice(0,5),zero=d.filter(p=>p.st.v===0).length;
+  const spAll={};d.forEach(p=>Object.entries(p.st.sp).forEach(([k,q])=>{const o=spAll[k]||(spAll[k]={a:0,b:0});o.a+=q.a;o.b+=q.b}));
+  const spTop=Object.entries(spAll).filter(([,q])=>q.a>=10).map(([k,q])=>[k,q.b/q.a]).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const nm=(siteOf(site)||{}).name||"this site";const filt=[sea?xlSeason(sea)+" season":"",sp?`<i>${esc(sp)}</i> only`:""].filter(Boolean).join(", ");
+  const w=`Across ${d.length} plot${d.length===1?"":"s"} at ${esc(nm)}${filt?" ("+filt+")":""}, ${pct(all)} of ${sa>0?"shoots were":"plants were"} browsed. Browsing was heaviest at plot${top.length>1?"s":""} ${top.map(p=>`${esc(p.plot)} (${pct(p.st.v)})`).join(", ")}${zero?`, while ${zero} plot${zero===1?" showed":"s showed"} no browsing`:""}.${!sp&&spTop.length?` The most heavily browsed species were ${spTop.map(([k,v])=>`<i>${esc(k)}</i> (${pct(v)})`).join(", ")}.`:""}`;
+  box.innerHTML=`<b>Results in words</b><p style="margin:0">${w}</p>
+    <div class="tablewrap"><table><thead><tr><th>Plot</th><th>% browsed</th><th>Based on</th></tr></thead><tbody>${top.map(p=>`<tr><td>${esc(p.plot)}</td><td class="num">${pct(p.st.v)}</td><td>${p.st.src==="shoots"?`${p.st.sb} of ${p.st.sa} shoots`:`${p.st.pb} of ${p.st.pn} plants`}</td></tr>`).join("")}</tbody></table></div>
+    <p class="hint" style="margin:0">Top 5 plots shown. % browsed uses shoot counts where they were recorded, otherwise the share of plants browsed.</p>
+    <div><button id="heatCsv" class="btn ghost small" type="button">Download plot table (CSV)</button></div>`;
+  $("heatCsv").onclick=async()=>{const cell=v=>{if(v==null)return"";const s=String(v);return/[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+    const rows=pts.slice().sort((a,b)=>String(a.plot).localeCompare(String(b.plot),undefined,{numeric:true})).map(p=>{const t=p.st||{};return[nm,p.plot,p.lat,p.lon,sea||"all",sp||"all",t.sa||0,t.sb||0,t.sa?+(t.sb/t.sa).toFixed(4):"",t.pn||0,t.pb||0,t.pn?+(t.pb/t.pn).toFixed(4):"",t.v!=null&&isFinite(t.v)?+t.v.toFixed(4):""]});
+    const csv=[["site","plot","latitude","longitude","season","species","shoots_available","shoots_browsed","prop_shoots_browsed","plants_recorded","plants_browsed","prop_plants_browsed","browsing_index"].join(","),...rows.map(r=>r.map(cell).join(","))].join("\n");
+    if(!S.dl){toast("Export isn't available in this view");return}
+    try{await S.dl.save({filename:`browsing_by_plot_${nm.replace(/\W+/g,"_")}_${new Date().toISOString().slice(0,10)}.csv`,data:csv})}catch(e){if(e&&e.code!=="declined")toast("Export failed: "+(e.message||e.code))}}}
 function fixedPoint(site,plot){const st=siteOf(site);if(!st||!Array.isArray(st.points)||!plot)return null;const k=String(plot).trim().toLowerCase();
   return st.points.find(q=>String(q.p).toLowerCase()===k)||null}
 async function renderMap(){
@@ -1081,15 +1119,25 @@ async function renderMap(){
   if(!FM.map){FM.map=L.map("fieldMap");L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap"}).addTo(FM.map);FM.layer=L.layerGroup().addTo(FM.map)}
   setTimeout(()=>FM.map.invalidateSize(),50);
   FM.layer.clearLayers();const site=sel.value,pts=plotsFor(site),bounds=[];
-  pts.forEach(p=>{const c=p.today?"#2e8b46":p.n?"#b8742a":"#8a8f86";L.circleMarker([p.lat,p.lon],{radius:p.n?8:6,color:"#fff",weight:2,fillColor:c,fillOpacity:.95}).addTo(FM.layer)
-    .bindPopup(`<b>${esc(p.plot)}</b><br>${p.n?`${p.n} record${p.n===1?"":"s"}<br>Last: ${esc(new Date(p.last).toLocaleString())}`:"No records yet"}${p.fixed?"<br>Fixed coordinates from the plot list":""}`);bounds.push([p.lat,p.lon])});
+  const heat=$("mapMode").value==="browse";document.querySelectorAll(".heatOpt").forEach(e=>e.hidden=!heat);$("mapHeat").hidden=!heat;
+  if(heat){heatOptions(site);const bs=browseStats(site,$("mapSea").value,$("mapSp").value);pts.forEach(p=>{p.st=bs[String(p.plot)]||bs[p.plot]||null})}
+  heatLegend(heat);
+  if(heat)pts.forEach(p=>{if(p.st&&p.st.v!=null)L.circle([p.lat,p.lon],{radius:18,stroke:false,fillColor:heatCol(p.st.v),fillOpacity:.35,interactive:false}).addTo(FM.layer)});
+  pts.forEach(p=>{let c,rad,pop;
+    if(heat){const t=p.st;c=heatCol(t&&t.v);rad=t&&t.v!=null?8:5;
+      const spl=t?Object.entries(t.sp).map(([k,q])=>[k,q.a?q.b/q.a:(q.n?q.u/q.n:0),q]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,3):[];
+      pop=`<b>Plot ${esc(p.plot)}</b><br>${t&&t.v!=null?`<b>${pct(t.v)} browsed</b><br>${t.sa?`${t.sb} of ${t.sa} shoots`:""}${t.sa&&t.pn?"<br>":""}${t.pn?`${t.pb} of ${t.pn} plants browsed`:""}${spl.length?"<br>Most browsed: "+spl.map(([k,v])=>`<i>${esc(k)}</i> ${pct(v)}`).join(", "):""}`:"No browsing data for this choice"}`}
+    else{c=p.today?"#2e8b46":p.n?"#b8742a":"#8a8f86";rad=p.n?8:6;pop=`<b>${esc(p.plot)}</b><br>${p.n?`${p.n} record${p.n===1?"":"s"}<br>Last: ${esc(new Date(p.last).toLocaleString())}`:"No records yet"}`}
+    L.circleMarker([p.lat,p.lon],{radius:rad,color:heat?"#333":"#fff",weight:heat?1:2,fillColor:c,fillOpacity:.95}).addTo(FM.layer)
+    .bindPopup(pop+(p.fixed?"<br><small>Fixed coordinates from the plot list</small>":""));bounds.push([p.lat,p.lon])});
   (S.cams||[]).filter(c=>c.site===site&&c.lat!=null&&c.lon!=null).forEach(c=>{L.marker([c.lat,c.lon]).addTo(FM.layer).bindPopup(`<b>Camera ${esc(c.camId||"")}</b>`);bounds.push([c.lat,c.lon])});
   const done=pts.filter(p=>p.today).length;$("mapInfo").textContent=`${pts.length} plot${pts.length===1?"":"s"} · ${done} today`;
-  $("mapStatus").textContent=pts.length?"Green: recorded today. Brown: recorded earlier. Grey: in the plot list, no records yet. Tap a dot for details.":"No plots with GPS for this site yet. Use “Use my location” on the Record tab when you save a record.";
+  if(heat)heatSummary(site,pts);
+  $("mapStatus").textContent=heat&&pts.length?"Browsing heat map: yellow = little browsing, dark red = heavy browsing, grey = no data. Tap a dot for the plot's numbers.":pts.length?"Green: recorded today. Brown: recorded earlier. Grey: in the plot list, no records yet. Tap a dot for details.":"No plots with GPS for this site yet. Use “Use my location” on the Record tab when you save a record.";
   if(bounds.length)FM.map.fitBounds(bounds,{padding:[30,30],maxZoom:17});else{const st=siteOf(site);FM.map.setView([st&&st.lat||0,st&&st.lon||20],st&&st.lat?12:2)}
   drawTeam();drawRoutes(false);navPlots();
 }
-$("mapSite").onchange=renderMap;
+$("mapSite").onchange=renderMap;$("mapMode").onchange=renderMap;$("mapSea").onchange=renderMap;$("mapSp").onchange=renderMap;
 
 /* ---------- go to a plot: distance and direction from GPS (+ compass when the phone has one) ---------- */
 const NAV={watch:null,target:null,me:null,heading:null,line:null,dot:null,arrived:false};
