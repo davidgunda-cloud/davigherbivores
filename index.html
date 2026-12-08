@@ -236,6 +236,14 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
       <p id="pmNow" class="hint" style="margin:0"></p></div></details>
     <p class="hint" style="margin:0">Photos: remove location data first if you don't want it shared. The app shrinks each photo before publishing.</p>
   </div>
+  <div id="plotImpBox" hidden style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px">
+    <b>Plot list (fixed plot coordinates)</b>
+    <p class="hint" style="margin:0">Choose a site and a CSV file with one row per plot or point: <b>point (or plot)</b>, <b>latitude</b>, <b>longitude</b> (altitude and precision optional). The whole team then sees every plot on the map and in “Go to a plot”, and the Record form fills in a plot's coordinates when its number is typed. Importing again replaces the list for that site.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label for="piSite" style="flex:1 1 160px">Site<select id="piSite"></select></label>
+      <label class="btn ghost small" for="piFile" style="margin:0">Choose CSV file</label><input id="piFile" class="vh" type="file" accept=".csv,.txt,text/csv"></div>
+    <p id="piMsg" class="hint" style="margin:0" role="status"></p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="piSave" class="btn small" type="button" hidden>Save plot list</button><button id="piClear" class="btn ghost small" type="button" hidden>Remove plot list for this site</button></div>
+  </div>
   <div id="restoreBox" hidden style="display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px">
     <b>Move data from the claude.ai version</b>
     <p class="hint" style="margin:0">In the claude.ai version, tap <b>Back up all data</b> on the Records tab, then choose that file here. Sites, records, cameras, phenology and lab results are copied. Photos stay in the claude.ai version.</p>
@@ -818,6 +826,39 @@ async function addRecGPS(r){let f=GPSFIX.last&&Date.now()-GPSFIX.last.t<120000?G
   if(r.lat==null||r.lon==null){r.lat=r.recLat;r.lon=r.recLon;r.latFrom="auto";if(r.weatherStatus==="none")r.weatherStatus="pending"}return true}
 const gpsNote=r=>r.gpsStatus==="auto"?` · GPS ±${r.recAcc} m`:r.gpsStatus==="blocked"?". No GPS: location is blocked for this app in Chrome's settings":". No GPS fix yet (try in the open)";
 
+/* ---------- plot list: fill a plot's fixed coordinates in the Record form ---------- */
+function fillPlotCoords(){const q=fixedPoint($("site").value,$("plot").value);
+  if(q&&!$("lat").value&&!$("lon").value){$("lat").value=q.la;$("lon").value=q.lo;toast(`Coordinates of plot ${q.p} filled in from the plot list`)}}
+$("plot").addEventListener("change",fillPlotCoords);
+
+/* ---------- plot list import (project leader) ---------- */
+const PI={rows:null};
+function piSites(){$("piSite").innerHTML=S.sites.map(x=>`<option value="${esc(x.id)}">${siteLabel(x)}${Array.isArray(x.points)&&x.points.length?` · ${x.points.length} plots`:""}</option>`).join("");
+  const st=siteOf($("piSite").value);$("piClear").hidden=!(st&&Array.isArray(st.points)&&st.points.length)}
+function parseCSV(t){const lines=t.replace(/^\uFEFF/,"").split(/\r?\n/).filter(l=>l.trim());if(!lines.length)return[];
+  const d=[";","\t",","].map(c=>[c,(lines[0].match(new RegExp(c==="\t"?"\t":"\\"+c,"g"))||[]).length]).sort((a,b)=>b[1]-a[1])[0][0];
+  return lines.map(l=>l.split(d).map(x=>x.trim().replace(/^"|"$/g,"")))}
+$("piSite").onchange=()=>{piSites();$("piMsg").textContent="";$("piSave").hidden=true;PI.rows=null};
+$("piFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+  const rows=parseCSV(await f.text());if(rows.length<2){$("piMsg").textContent="The file is empty.";return}
+  const h=rows[0].map(x=>x.toLowerCase()),col=re=>h.findIndex(x=>re.test(x));
+  const ip=col(/^(point|plot|id|name)/),ila=col(/lat/),ilo=col(/lon|lng/),ial=col(/alt|elev/),ipr=col(/prec|acc/);
+  if(ila<0||ilo<0){$("piMsg").textContent="Couldn't find latitude and longitude columns. The first row must have headings such as point, latitude, longitude.";return}
+  const pts=[],bad=[];rows.slice(1).forEach((r,i)=>{const la=parseFloat(String(r[ila]).replace(",",".")),lo=parseFloat(String(r[ilo]).replace(",","."));
+    const p=ip>=0&&r[ip]?r[ip]:String(i+1);
+    if(isFinite(la)&&isFinite(lo)&&Math.abs(la)<=90&&Math.abs(lo)<=180){const q={p:String(p),la:+la.toFixed(7),lo:+lo.toFixed(7)};
+      if(ial>=0&&isFinite(parseFloat(r[ial])))q.al=Math.round(parseFloat(r[ial]));if(ipr>=0&&isFinite(parseFloat(r[ipr])))q.pr=+parseFloat(r[ipr]).toFixed(1);pts.push(q)}
+    else bad.push(i+2)});
+  const dup=pts.length-new Set(pts.map(q=>q.p.toLowerCase())).size;
+  PI.rows=pts;$("piSave").hidden=!pts.length;
+  $("piMsg").innerHTML=`${pts.length} plots read for <b>${esc(siteLabel(siteOf($("piSite").value)||{name:"?"}))}</b>.${bad.length?` ${bad.length} rows skipped (no valid coordinates: rows ${bad.slice(0,10).join(", ")}${bad.length>10?"…":""}).`:""}${dup?` Warning: ${dup} duplicate plot numbers.`:""} Check the site, then tap <b>Save plot list</b>.`};
+$("piSave").onclick=async()=>{if(!PI.rows||!S.db)return;const id=$("piSite").value;
+  try{await S.db.collection("sites").doc(id).set({points:PI.rows},{merge:true});toast(`Plot list saved: ${PI.rows.length} plots`);$("piMsg").textContent=`Saved ${PI.rows.length} plots. They now appear on the map and in “Go to a plot” for the whole team.`;$("piSave").hidden=true;PI.rows=null;setTimeout(piSites,800)}
+  catch(e){toast("Couldn't save the plot list: "+(e.code||e.message))}};
+$("piClear").onclick=async()=>{const id=$("piSite").value;if(!S.db)return;
+  if(PI.clr!==id){PI.clr=id;$("piClear").textContent="Tap again to remove";setTimeout(()=>{PI.clr=null;$("piClear").textContent="Remove plot list for this site"},4000);return}
+  try{await S.db.collection("sites").doc(id).set({points:[]},{merge:true});toast("Plot list removed");PI.clr=null;$("piClear").textContent="Remove plot list for this site";setTimeout(piSites,800)}catch(e){toast("Couldn't remove: "+(e.code||e.message))}};
+
 /* ---------- checks while recording (warnings: tap Save again to keep) ---------- */
 function kmBetween(a,b,c,d){const R=6371,t=x=>x*Math.PI/180,dl=t(c-a),dn=t(d-b);const h=Math.sin(dl/2)**2+Math.cos(t(a))*Math.cos(t(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 /* availability and phenology: one record per species per plot visit, so the same species + plot is enough to warn */
@@ -1010,7 +1051,11 @@ function loadLeaflet(){if(window.L)return Promise.resolve();if(FM.loading)return
 function plotsFor(site){const by={};const today=new Date().toISOString().slice(0,10);
   (S.obs||[]).filter(r=>r.site===site&&r.lat!=null&&r.lon!=null).forEach(r=>{const k=r.plot||(r.lat.toFixed(5)+","+r.lon.toFixed(5));
     const b=by[k]||(by[k]={plot:r.plot||"—",lat:0,lon:0,n:0,last:"",today:false});b.lat=(b.lat*b.n+r.lat)/(b.n+1);b.lon=(b.lon*b.n+r.lon)/(b.n+1);b.n++;if(String(r.createdAt)>b.last)b.last=String(r.createdAt);if(String(r.createdAt).slice(0,10)===today)b.today=true});
+  const st=siteOf(site),fixed=(st&&Array.isArray(st.points))?st.points:[];
+  fixed.forEach(q=>{const k=String(q.p);const b=by[k];if(b){b.lat=q.la;b.lon=q.lo;b.fixed=true}else by[k]={plot:k,lat:q.la,lon:q.lo,n:0,last:"",today:false,fixed:true}});
   return Object.values(by)}
+function fixedPoint(site,plot){const st=siteOf(site);if(!st||!Array.isArray(st.points)||!plot)return null;const k=String(plot).trim().toLowerCase();
+  return st.points.find(q=>String(q.p).toLowerCase()===k)||null}
 async function renderMap(){
   const sel=$("mapSite"),cur=sel.value||$("site").value||(S.sites[0]||{}).id||"";
   sel.innerHTML=S.sites.map(s=>`<option value="${esc(s.id)}">${siteLabel(s)}</option>`).join("");sel.value=cur;
@@ -1019,11 +1064,11 @@ async function renderMap(){
   if(!FM.map){FM.map=L.map("fieldMap");L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap"}).addTo(FM.map);FM.layer=L.layerGroup().addTo(FM.map)}
   setTimeout(()=>FM.map.invalidateSize(),50);
   FM.layer.clearLayers();const site=sel.value,pts=plotsFor(site),bounds=[];
-  pts.forEach(p=>{const c=p.today?"#2e8b46":"#b8742a";L.circleMarker([p.lat,p.lon],{radius:8,color:"#fff",weight:2,fillColor:c,fillOpacity:.95}).addTo(FM.layer)
-    .bindPopup(`<b>${esc(p.plot)}</b><br>${p.n} record${p.n===1?"":"s"}<br>Last: ${esc(new Date(p.last).toLocaleString())}`);bounds.push([p.lat,p.lon])});
+  pts.forEach(p=>{const c=p.today?"#2e8b46":p.n?"#b8742a":"#8a8f86";L.circleMarker([p.lat,p.lon],{radius:p.n?8:6,color:"#fff",weight:2,fillColor:c,fillOpacity:.95}).addTo(FM.layer)
+    .bindPopup(`<b>${esc(p.plot)}</b><br>${p.n?`${p.n} record${p.n===1?"":"s"}<br>Last: ${esc(new Date(p.last).toLocaleString())}`:"No records yet"}${p.fixed?"<br>Fixed coordinates from the plot list":""}`);bounds.push([p.lat,p.lon])});
   (S.cams||[]).filter(c=>c.site===site&&c.lat!=null&&c.lon!=null).forEach(c=>{L.marker([c.lat,c.lon]).addTo(FM.layer).bindPopup(`<b>Camera ${esc(c.camId||"")}</b>`);bounds.push([c.lat,c.lon])});
   const done=pts.filter(p=>p.today).length;$("mapInfo").textContent=`${pts.length} plot${pts.length===1?"":"s"} · ${done} today`;
-  $("mapStatus").textContent=pts.length?"Green: recorded today. Brown: recorded earlier. Tap a dot for details.":"No plots with GPS for this site yet. Use “Use my location” on the Record tab when you save a record.";
+  $("mapStatus").textContent=pts.length?"Green: recorded today. Brown: recorded earlier. Grey: in the plot list, no records yet. Tap a dot for details.":"No plots with GPS for this site yet. Use “Use my location” on the Record tab when you save a record.";
   if(bounds.length)FM.map.fitBounds(bounds,{padding:[30,30],maxZoom:17});else{const st=siteOf(site);FM.map.setView([st&&st.lat||0,st&&st.lon||20],st&&st.lat?12:2)}
   drawTeam();drawRoutes(false);navPlots();
 }
@@ -1921,7 +1966,7 @@ $("lgReset").onclick=async()=>{const em=$("lgEmail").value.trim();if(!em){$("lgM
 function showGate(which){document.body.classList.toggle("signedout",which!=="app");$("loginBox").hidden=which!=="login";$("setupBox").hidden=which!=="setup";$("acctBtn").hidden=which!=="app";if(which!=="app"){$("acct").hidden=true;$("inbox").hidden=true;$("inboxBtn").hidden=true}else if(IB.started)$("inboxBtn").hidden=false}
 
 function startData(){const db=S.db,tab=()=>LS.get("dg_tab","record"),pend=(k,snap)=>{S.pend[k]=snap.docs.filter(d=>d.pending).length;updatePill()};
-  db.collection("sites").onSnapshot(snap=>{S.sites=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.name).localeCompare(String(b.name)));LS.set("dg_sites",S.sites);fillSites();const t=tab();if(t==="pheno")renderPheno();if(t==="cams")renderCams()});
+  db.collection("sites").onSnapshot(snap=>{S.sites=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.name).localeCompare(String(b.name)));LS.set("dg_sites",S.sites);fillSites();try{piSites()}catch(e){}const t=tab();if(t==="pheno")renderPheno();if(t==="cams")renderCams()});
   db.collection("obs").onSnapshot(snap=>{pend("obs",snap);wxSoon();setTimeout(()=>{pgPublish(false)},500);S.obs=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));updateSpeciesList();fillAnimals();
     const t=tab();if(t==="data")renderList();if(t==="analysis")renderAnalysis();if(t==="pheno")renderPheno();if(t==="cams")renderCams()},
     err=>toast(err&&err.code==="permission-denied"?"Your account can't read the shared records. Ask your project leader":"Lost connection to the shared records"));
@@ -1949,7 +1994,7 @@ setTab(LS.get("dg_tab","record")==="identify"?"record":LS.get("dg_tab","record")
     if(!u){FB.subs.splice(0).forEach(f=>{try{f()}catch(e){}});S.db=null;showGate("login");updatePill();return}
     Object.assign(S,{db:wrapDb(FB.fs),user:peopleApi,assets:photoStore,sample:null,dl:downloader,myId:u.uid,
       canEdit:!!(window.DG_OWNER_EMAIL&&u.email&&u.email.toLowerCase()===String(window.DG_OWNER_EMAIL).toLowerCase())});
-    $("acctEmail").textContent=u.email||"";$("acctRole").textContent=S.canEdit?"project leader":"field team";$("restoreBox").hidden=!S.canEdit;$("webBox").hidden=!S.canEdit;if(S.canEdit){webStart();liveStart();inboxStart()}
+    $("acctEmail").textContent=u.email||"";$("acctRole").textContent=S.canEdit?"project leader":"field team";$("restoreBox").hidden=!S.canEdit;$("plotImpBox").hidden=!S.canEdit;$("webBox").hidden=!S.canEdit;if(S.canEdit){webStart();liveStart();inboxStart()}
     showGate("app");updatePill();startData();setTab(LS.get("dg_tab","record")==="identify"?"record":LS.get("dg_tab","record"))})})();
 
 
