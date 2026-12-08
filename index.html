@@ -1086,9 +1086,15 @@ function browseStats(site,sea,sp){const by={};
     if(r.shootsTotal!=null&&r.shootsTotal>0){const b=r.kind==="avail"?(r.shootsBrowsed||0):(r.used?(r.shootsBrowsed||0):0);o.sa+=r.shootsTotal;o.sb+=b;q.a+=r.shootsTotal;q.b+=b}
     if(r.kind==="plant"){o.pn++;q.n++;if(r.used){o.pb++;q.u++}}});
   Object.values(by).forEach(o=>{o.v=o.sa>0?o.sb/o.sa:(o.pn?o.pb/o.pn:null);o.src=o.sa>0?"shoots":"plants"});return by}
-function heatOptions(site){const recs=heatRecs(site,"","");const keep=(sel,list,all)=>{const cur=sel.value;sel.innerHTML=`<option value="">${all}</option>`+list.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join("");if(list.includes(cur))sel.value=cur};
-  const seas=[...new Set(recs.map(r=>r.season).filter(Boolean))].sort();keep($("mapSea"),seas,"All seasons");$("mapSea").querySelectorAll("option").forEach(o=>{if(o.value)o.textContent=xlSeason(o.value)});
-  keep($("mapSp"),[...new Set(recs.map(r=>String(r.species||"").trim()).filter(Boolean))].sort(),"All species")}
+function heatOptions(site){const recs=heatRecs(site,"","");const st=siteOf(site)||{};const hu=/hungar|magyar|valk/i.test((st.country||"")+" "+(st.name||""));
+  const seaAll=hu?["spring","summer","autumn","winter"]:["dry","wet","transition"];const seaHas=new Set(recs.map(r=>r.season).filter(Boolean));
+  const seaList=[...new Set([...seaAll,...seaHas])];const sSel=$("mapSea"),sCur=sSel.value;
+  sSel.innerHTML=`<option value="">All seasons</option>`+seaList.map(v=>`<option value="${esc(v)}">${esc(xlSeason(v))}${seaHas.has(v)?"":" (no data yet)"}</option>`).join("");if(seaList.includes(sCur))sSel.value=sCur;
+  const cnt={};recs.forEach(r=>{const k=String(r.species||"").trim();if(k)cnt[k]=(cnt[k]||0)+1});const has=Object.keys(cnt).sort();
+  const rest=(hu?GUIDE_HU:GUIDE_TZ).filter(x=>!cnt[x]).sort();const pSel=$("mapSp"),pCur=pSel.value;
+  pSel.innerHTML=`<option value="">All species</option>`+(has.length?`<optgroup label="Recorded at this site">${has.map(v=>`<option value="${esc(v)}">${esc(v)} (${cnt[v]})</option>`).join("")}</optgroup>`:"")+
+    `<optgroup label="Other species (no data yet)">${rest.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join("")}</optgroup>`;
+  if(pCur&&[...pSel.options].some(o=>o.value===pCur))pSel.value=pCur}
 function heatLegend(on){if(FM.legend){FM.legend.remove();FM.legend=null}if(!on||!FM.map)return;
   FM.legend=L.control({position:"bottomright"});FM.legend.onAdd=()=>{const d=L.DomUtil.create("div");d.style.cssText="background:#fff;color:#222;padding:6px 8px;border-radius:8px;font:12px/1.35 sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.35)";
     d.innerHTML="<b>% browsed</b><br>"+HEAT_COL.map(([,c,l])=>`<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c};border:1px solid #999;vertical-align:-2px"></span> ${l}`).join("<br>")+`<br><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#8a8f86;vertical-align:-2px"></span> no data`;return d};FM.legend.addTo(FM.map)}
