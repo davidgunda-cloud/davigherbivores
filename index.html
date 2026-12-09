@@ -77,7 +77,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .photo-prev img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:20;max-width:calc(100% - 40px)}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-nav.tabs button{flex:1;min-width:0;letter-spacing:-.01em;border:0;background:transparent;padding:10px 2px 12px;font:inherit;font-size:.74rem;font-weight:700;color:var(--muted);display:grid;justify-items:center;gap:3px;cursor:pointer}
+nav.tabs button{flex:1;min-width:0;letter-spacing:-.02em;border:0;background:transparent;padding:10px 2px 12px;font:inherit;font-size:.68rem;font-weight:700;color:var(--muted);display:grid;justify-items:center;gap:3px;cursor:pointer}
 nav.tabs button[aria-selected="true"]{color:var(--acacia)}
 nav.tabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .list{display:grid;gap:8px}
@@ -328,7 +328,7 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
   <div id="plantForm" class="card" style="margin-top:10px">
     <div class="grid2">
       <label for="species">Plant species
-        <input id="species" list="speciesList" placeholder="Start typing: e.g. Vachellia tortilis" autocomplete="off"></label>
+        <input id="species" list="speciesList" placeholder="Start typing: e.g. Vachellia tortilis" autocomplete="off"></label><button type="button" class="btn ghost small gdBtn" data-gd="species">📖 See in guide</button>
       <p class="hint" style="margin:4px 0 0;grid-column:1/-1">Names come from the project plant guide for this site. Pick one to avoid spelling mistakes, or type a new name.</p>
       <label for="pCert">Identification
         <select id="pCert"><option value="sure">Sure</option><option value="probable">Probable</option><option value="unsure">Unsure</option></select></label>
@@ -426,14 +426,14 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
 
   <div id="availForm" class="card" style="margin-top:10px" hidden>
     <label for="avSpecies">Plant species
-      <input id="avSpecies" list="speciesList" placeholder="Start typing: e.g. Acer spp" autocomplete="off"></label>
+      <input id="avSpecies" list="speciesList" placeholder="Start typing: e.g. Acer spp" autocomplete="off"></label><button type="button" class="btn ghost small gdBtn" data-gd="avSpecies">📖 See in guide</button>
     <p class="hint" style="margin:0">Count the shoots of this species in the plot for each height class. Leave a row empty if there are no shoots at that height. % browsed is calculated for you.</p>
     <div class="hc" id="avRows"></div>
   </div>
 
   <div id="phenForm" class="card" style="margin-top:10px" hidden>
     <label for="fpSpecies">Plant species
-      <input id="fpSpecies" list="speciesList" placeholder="Start typing: e.g. Acer spp" autocomplete="off"></label>
+      <input id="fpSpecies" list="speciesList" placeholder="Start typing: e.g. Acer spp" autocomplete="off"></label><button type="button" class="btn ghost small gdBtn" data-gd="fpSpecies">📖 See in guide</button>
     <p class="hint" style="margin:0">Do you see… Answer every question for this plant.</p>
     <div id="fpQs"></div>
     <label for="fpCover">Share of leaves on the whole crown that are green
@@ -486,6 +486,35 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
 </section>
 
 <!-- IDENTIFY -->
+<section id="tab-guide" role="tabpanel" hidden>
+  <h2>Plant and sign guide</h2>
+  <p class="hint">Photos and field marks of the forage plants and feeding signs at our sites. Works without internet once loaded. Team only: it is not on the website.</p>
+  <div class="card" style="display:grid;gap:10px">
+    <label for="gdSearch">Search<input id="gdSearch" type="search" placeholder="Name, common name, Swahili or family" autocomplete="off"></label>
+    <div class="chips" id="gdFilter"><button type="button" class="chip" aria-pressed="true" data-k="">All</button><button type="button" class="chip" aria-pressed="false" data-k="plant">Plants</button><button type="button" class="chip" aria-pressed="false" data-k="sign">Feeding signs</button></div>
+    <p class="hint" id="gdInfo" style="margin:0"></p>
+  </div>
+  <div id="gdCard" hidden></div>
+  <div id="gdList" style="display:grid;gap:8px;margin-top:12px"></div>
+  <div id="gdImpBox" class="card" hidden style="display:grid;gap:8px;margin-top:16px">
+    <b>Load or update the guide (project leader)</b>
+    <p class="hint" style="margin:0">Choose the guide file (.json) made from the field guide. Each species is saved for the whole team; loading again updates the same species.</p>
+    <div><input id="gdFile" type="file" accept=".json,application/json" hidden><button id="gdPick" class="btn ghost small" type="button">Choose guide file</button></div>
+    <p class="hint" id="gdImpMsg" style="margin:0"></p>
+  </div>
+</section>
+<style>
+.gd-item{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px;text-align:left;font:inherit;color:var(--fg);cursor:pointer;width:100%}
+.gd-item img,.gd-item .ph{width:64px;height:64px;object-fit:cover;border-radius:8px;background:var(--bg)}
+.gd-item b{display:block}.gd-item i{font-style:italic}.gd-item small{color:var(--muted)}
+.gd-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:10px;margin-top:12px}
+.gd-photos{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory}.gd-photos figure{flex:0 0 88%;margin:0;scroll-snap-align:start}
+.gd-photos img{width:100%;max-height:60vh;object-fit:cover;border-radius:10px;display:block}.gd-photos figcaption{font-size:.85rem;color:var(--muted);margin-top:4px}
+.gd-tag{display:inline-block;font-size:.78rem;font-weight:700;border-radius:999px;padding:2px 9px;border:1px solid var(--line)}
+.gd-tag.warn{border-color:#b5761b;color:#b5761b}
+.gd-notes{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:.92rem}.gd-notes dt{font-weight:700}.gd-notes dd{margin:0}
+.gdBtn{margin-top:6px;justify-self:start}
+</style>
 <section id="tab-identify" role="tabpanel" hidden>
   <h2>Identify from a photo</h2>
   <p class="hint">Claude suggests likely species from your photo. Treat it as a second opinion and confirm in the field or with a specialist.</p>
@@ -661,6 +690,7 @@ input[type=range]{padding:0;accent-color:var(--acacia)}
 
 <nav class="tabs" role="tablist" aria-label="Sections">
   <button role="tab" data-tab="record" aria-selected="true" type="button"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg>Record</button>
+  <button role="tab" data-tab="guide" aria-selected="false" type="button"><svg viewBox="0 0 24 24"><path d="M4 5c3-1 6-1 8 1v14c-2-2-5-2-8-1z"/><path d="M20 5c-3-1-6-1-8 1v14c2-2 5-2 8-1z"/></svg>Guide</button>
   <button role="tab" data-tab="identify" aria-selected="false" type="button" hidden><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Identify</button>
   <button role="tab" data-tab="data" aria-selected="false" type="button"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/></svg>Records</button>
   <button role="tab" data-tab="analysis" aria-selected="false" type="button"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>Analysis</button>
@@ -704,7 +734,7 @@ $("morphBox").addEventListener("toggle",()=>LS.set("dg_morphOpen",$("morphBox").
 
 function setTab(t){document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t?"true":"false"));
   document.querySelectorAll("section[role=tabpanel]").forEach(s=>s.hidden=s.id!=="tab-"+t);LS.set("dg_tab",t);window.scrollTo(0,0);
-  if(t==="analysis")renderAnalysis();if(t==="data")renderList();if(t==="pheno")renderPheno();if(t==="cams")renderCams();if(t==="map")renderMap().then(drawTeam);if(t==="check"){renderCheck();renderNotices()}if(t==="record")wxWarn()}
+  if(t==="analysis")renderAnalysis();if(t==="data")renderList();if(t==="pheno")renderPheno();if(t==="cams")renderCams();if(t==="map")renderMap().then(drawTeam);if(t==="check"){renderCheck();renderNotices()}if(t==="record")wxWarn();if(t==="guide")renderGuide()}
 document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 
 const KINDS={plant:["kindPlant","plantForm"],avail:["kindAvail","availForm"],phen:["kindPhen","phenForm"],sign:["kindSign","signForm"]};
@@ -1969,6 +1999,48 @@ function updateSpeciesList(){const st=siteOf($("site").value)||{};const hu=/hung
 const FB={app:null,auth:null,fs:null,subs:[]};S.pend={};
 const clean=d=>JSON.parse(JSON.stringify(d,(k,v)=>v===undefined?null:v));
 function bg(p){p.catch(e=>{console.warn(e);toast(e&&e.code==="permission-denied"?"You don't have permission to change that":"A change couldn't be saved: "+(e&&e.message||e))});return Promise.resolve()}
+/* ---------- Phase 8: offline plant and sign guide (team only; Firestore collection "guide", kept on the phone in IndexedDB) ---------- */
+const GD={list:[],k:"",q:"",open:null,denied:false};
+function gdDb(){return new Promise((ok,no)=>{try{const r=indexedDB.open("dg_guide",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}})}
+async function gdSave(list){try{const db=await gdDb();db.transaction("kv","readwrite").objectStore("kv").put(list,"entries")}catch(e){}}
+async function gdLoad(){try{const db=await gdDb();return await new Promise(ok=>{const r=db.transaction("kv").objectStore("kv").get("entries");r.onsuccess=()=>ok(r.result||[]);r.onerror=()=>ok([])})}catch(e){return[]}}
+gdLoad().then(l=>{if(!GD.list.length&&l.length){GD.list=l;if(LS.get("dg_tab","record")==="guide")renderGuide()}});
+const gdKey=x=>String(x||"").toLowerCase().replace(/\([^)]*\)/g,"").replace(/\b(spp?|sp)\.?\b/g,"").replace(/[^a-z ]/g," ").replace(/\s+/g," ").trim();
+function gdFind(name){const k=gdKey(name);if(!k)return null;const L=GD.list.filter(e=>e.kind==="plant");
+  return L.find(e=>gdKey(e.sci)===k)||L.find(e=>gdKey(e.common)===k||gdKey(e.swahili)===k)||L.find(e=>gdKey(e.sci).split(" ")[0]===k.split(" ")[0]&&k.split(" ").length===1)||L.find(e=>gdKey(e.sci).startsWith(k)||k.startsWith(gdKey(e.sci)))||null}
+function gdCardHtml(e){const unsure=/to confirm|low|unconfirmed/i.test((e.conf||"")+" "+(e.common||""));
+  const ph=(e.photos||[]).length?`<div class="gd-photos">${e.photos.map(p=>`<figure><img src="${esc(p.img)}" alt="${esc(p.cap||e.sci)}" loading="lazy"><figcaption>${esc(p.cap||"")}</figcaption></figure>`).join("")}</div>`:`<p class="hint" style="margin:0">No photo yet for this species.</p>`;
+  return `<div class="gd-card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:start"><div><div style="font-size:1.3rem;font-weight:800;line-height:1.2"><i>${esc(e.sci)}</i></div>
+    <div>${esc(e.common||"")}${e.swahili?` · Swahili: <b>${esc(e.swahili)}</b>`:""}</div></div><button type="button" class="btn ghost small" id="gdClose">Close</button></div>
+    ${e.kind==="plant"?`<div style="display:flex;gap:6px;flex-wrap:wrap">${e.family?`<span class="gd-tag">${esc(e.family)}</span>`:""}${e.conf?`<span class="gd-tag${unsure?" warn":""}">Identification: ${esc(e.conf)}</span>`:""}</div>`:""}
+    ${ph}
+    ${(e.recog||[]).length?`<div><b>How to recognise it</b><ul style="margin:4px 0 0;padding-left:20px">${e.recog.map(r=>`<li>${esc(r)}</li>`).join("")}</ul></div>`:""}
+    ${e.text?`<p style="margin:0">${esc(e.text)}</p>`:""}
+    ${(e.notes||[]).length?`<dl class="gd-notes">${e.notes.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`:""}
+    ${unsure?`<p class="hint" style="margin:0">⚠ Name still to be confirmed. Use “Unsure” or “Probable” when you record it, and take a photo.</p>`:""}</div>`}
+function renderGuide(){const out=$("gdList"),card=$("gdCard");
+  if(!GD.list.length){out.innerHTML=`<div class="empty">${GD.denied?"The guide can't be read yet: the project leader needs to allow the “guide” collection in the Firebase rules (see the Handbook).":S.canEdit?"No guide loaded yet. Use “Choose guide file” below.":"The guide has not been loaded yet. Open the app with internet once after the project leader has loaded it."}</div>`;card.hidden=true;$("gdInfo").textContent="";return}
+  const q=gdKey(GD.q),L=GD.list.filter(e=>(!GD.k||e.kind===GD.k)&&(!q||[e.sci,e.common,e.swahili,e.family].some(v=>gdKey(v).includes(q)))).sort((a,b)=>(a.kind===b.kind?0:a.kind==="plant"?-1:1)||String(a.sci).localeCompare(String(b.sci)));
+  $("gdInfo").textContent=`${GD.list.filter(e=>e.kind==="plant").length} plants · ${GD.list.filter(e=>e.kind==="sign").length} feeding signs · ${L.length} shown`;
+  out.innerHTML=L.length?L.map(e=>`<button type="button" class="gd-item" data-gdid="${esc(e.id)}">${e.photos&&e.photos[0]?`<img src="${esc(e.photos[0].img)}" alt="" loading="lazy">`:`<span class="ph"></span>`}<span><b>${e.kind==="plant"?`<i>${esc(e.sci)}</i>`:esc(e.sci)}</b><small>${esc([e.common,e.swahili&&("Swahili: "+e.swahili),e.family].filter(Boolean).join(" · "))}</small></span></button>`).join(""):`<div class="empty">Nothing matches “${esc(GD.q)}”.</div>`;
+  out.querySelectorAll("[data-gdid]").forEach(b=>b.onclick=()=>gdShow(b.dataset.gdid));
+  const e=GD.open&&GD.list.find(x=>x.id===GD.open);card.hidden=!e;card.innerHTML=e?gdCardHtml(e):"";if(e)$("gdClose").onclick=()=>{GD.open=null;renderGuide()}}
+function gdShow(id){GD.open=id;if(LS.get("dg_tab","record")!=="guide")setTab("guide");else renderGuide();window.scrollTo({top:0,behavior:"smooth"})}
+$("gdSearch").oninput=e=>{GD.q=e.target.value;renderGuide()};
+$("gdFilter").querySelectorAll(".chip").forEach(b=>b.onclick=()=>{GD.k=b.dataset.k;$("gdFilter").querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",c===b?"true":"false"));renderGuide()});
+document.querySelectorAll("[data-gd]").forEach(b=>b.onclick=()=>{const v=$(b.dataset.gd).value.trim();if(!GD.list.length){toast("The guide is not loaded on this phone yet");return}
+  const e=gdFind(v);if(e){GD.from="record";gdShow(e.id)}else{GD.q=v;$("gdSearch").value=v;GD.open=null;setTab("guide");if(v)toast("Not in the guide yet: showing the closest names")}});
+$("gdPick").onclick=()=>$("gdFile").click();
+$("gdFile").onchange=async ev=>{const f=ev.target.files[0];ev.target.value="";if(!f)return;const msg=$("gdImpMsg");
+  let g;try{g=JSON.parse(await f.text())}catch(e){msg.textContent="This is not a guide file.";return}
+  if(!g||g.kind!=="davigherbivores-guide"||!Array.isArray(g.entries)){msg.textContent="This is not a DaviGherbivores guide file.";return}
+  if(!navigator.onLine){msg.textContent="Connect to the internet first: the guide is saved to the shared database.";return}
+  let n=0,bad=0;$("gdPick").disabled=true;
+  for(const e of g.entries){msg.textContent=`Saving ${n+1} of ${g.entries.length}: ${e.sci}…`;
+    try{await confirmed(S.db.collection("guide").doc(e.id).setNow({...e,site:g.site||"",credit:g.credit||"",updatedAt:new Date().toISOString()}));n++}
+    catch(err){bad++;if(err&&err.code==="permission-denied"){msg.textContent="Not allowed: add the “guide” rule in the Firebase console first (see the Handbook), then try again.";$("gdPick").disabled=false;return}}}
+  $("gdPick").disabled=false;msg.textContent=`Guide saved: ${n} entries${bad?`, ${bad} could not be saved (check the connection and load the file again)`:""}.`;toast("Guide saved for the whole team")};
+
 function wrapDb(fs){
   const toSnap=qs=>({docs:qs.docs.map(d=>({id:d.id,data:()=>d.data(),pending:d.metadata.hasPendingWrites})),size:qs.size,empty:qs.empty});
   const docRef=r=>({id:r.id,setNow:(d,o)=>o?r.set(clean(d),o):r.set(clean(d)),deleteNow:()=>r.delete(),set:(d,o)=>bg(o?r.set(clean(d),o):r.set(clean(d))),update:d=>bg(r.update(clean(d))),delete:()=>bg(r.delete()),get:async()=>{const s=await r.get();return{exists:s.exists,id:s.id,data:()=>s.data()}}});
@@ -2050,6 +2122,8 @@ function startData(){const db=S.db,tab=()=>LS.get("dg_tab","record"),pend=(k,sna
   db.collection("cams").onSnapshot(snap=>{pend("cams",snap);S.cams=snap.docs.map(d=>({id:d.id,...d.data()}));LS.set("dg_cams",S.cams);if(tab()==="cams")renderCams()});
   db.collection("camobs").onSnapshot(snap=>{pend("camobs",snap);wxSoon();S.camobs=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.takenAt).localeCompare(String(a.takenAt)));if(tab()==="cams")renderCams()});
   db.collection("photos").limit(1).onSnapshot(()=>{});
+  db.collection("guide").onSnapshot(snap=>{if(snap.docs.some(d=>d.pending))return;const e=snap.docs.map(d=>({id:d.id,...d.data()}));GD.denied=false;if(e.length||GD.list.length){GD.list=e;gdSave(e)}if(tab()==="guide")renderGuide()},
+    err=>{GD.denied=err&&err.code==="permission-denied";if(tab()==="guide")renderGuide()});
   db.collection("notices").onSnapshot(snap=>{S.notices=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(b.at).localeCompare(String(a.at)));renderNotices()},()=>{});
   db.collection("locations").onSnapshot(snap=>{LOC.team=snap.docs.map(d=>({id:d.id,...d.data()}));drawTeam();drawRoutes(false)},()=>{});
   if(navigator.geolocation)setTimeout(()=>quickFix(30000),1500);
@@ -2071,7 +2145,7 @@ setTab(LS.get("dg_tab","record")==="identify"?"record":LS.get("dg_tab","record")
     if(!u){FB.subs.splice(0).forEach(f=>{try{f()}catch(e){}});S.db=null;showGate("login");updatePill();return}
     Object.assign(S,{db:wrapDb(FB.fs),user:peopleApi,assets:photoStore,sample:null,dl:downloader,myId:u.uid,
       canEdit:!!(window.DG_OWNER_EMAIL&&u.email&&u.email.toLowerCase()===String(window.DG_OWNER_EMAIL).toLowerCase())});
-    $("acctEmail").textContent=u.email||"";$("acctRole").textContent=S.canEdit?"project leader":"field team";$("restoreBox").hidden=!S.canEdit;$("plotImpBox").hidden=!S.canEdit;$("webBox").hidden=!S.canEdit;if(S.canEdit){webStart();liveStart();inboxStart()}
+    $("acctEmail").textContent=u.email||"";$("acctRole").textContent=S.canEdit?"project leader":"field team";$("restoreBox").hidden=!S.canEdit;$("plotImpBox").hidden=!S.canEdit;$("gdImpBox").hidden=!S.canEdit;$("webBox").hidden=!S.canEdit;if(S.canEdit){webStart();liveStart();inboxStart()}
     showGate("app");updatePill();startData();setTab(LS.get("dg_tab","record")==="identify"?"record":LS.get("dg_tab","record"))})})();
 
 
