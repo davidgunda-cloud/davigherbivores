@@ -1,6 +1,6 @@
 // DaviGherbivores offline cache: keeps the app itself on the phone so it opens without signal.
 // Records are stored separately by Firebase (on the phone) and sync on their own when there is internet.
-const CACHE = "dg-v16";
+const CACHE = "dg-v17";
 const TILES = "dg-tiles";        // map tiles the user has viewed (kept between app updates)
 const MAX_TILES = 4000;
 const LOCAL = ["./", "index.html", "manifest.json", "firebase-config.js", "icon-192.png", "icon-512.png"];
